@@ -32,6 +32,7 @@ const WALK_SPEED = 2.5;
 const CLIMB_SPEED = 2;
 const TERMINAL_VEL = 8;
 const PLAYER_W = 16, PLAYER_H = 24;
+const STRIKE_EVERY = 180, WEATHER_EVERY = 480, WARN_FRAMES = 60; // lightning, in frames
 
 // ============================================================
 // [2] STRING TABLE
@@ -82,6 +83,9 @@ const STRINGS = {
     instr_tk3: "CBRS (magenta) = +300 pts + destroys barrels",
     instr_tk4: "LICENSED (gold) = +500 pts + shield",
     instr_continue: "PRESS SPACE TO START THE GAME",
+    boss_defeated: "BOSS DEFEATED! Install the backhaul! (E)",
+    boss_shoot: "[X] SHOOT!",
+    boss_hp: "BOSS",
   },
   ES: {
     title: "SPECTRUM KONG", subtitle: "Sube torres. Instala antenas. Sobrevive la interferencia.",
@@ -128,6 +132,9 @@ const STRINGS = {
     instr_tk3: "CBRS (magenta) = +300 pts + destruye barriles",
     instr_tk4: "LICENCIADO (dorado) = +500 pts + escudo",
     instr_continue: "PRESIONA ESPACIO PARA INICIAR EL JUEGO",
+    boss_defeated: "¡JEFE DERROTADO! ¡Instala el backhaul! (E)",
+    boss_shoot: "[X] ¡DISPARA!",
+    boss_hp: "JEFE",
   },
   PT: {
     title: "SPECTRUM KONG", subtitle: "Suba torres. Instale antenas. Sobreviva \u00E0 interfer\u00EAncia.",
@@ -174,6 +181,9 @@ const STRINGS = {
     instr_tk3: "CBRS (magenta) = +300 pts + destr\u00F3i barris",
     instr_tk4: "LICENCIADO (dourado) = +500 pts + escudo",
     instr_continue: "PRESSIONE ESPA\u00C7O PARA INICIAR O JOGO",
+    boss_defeated: "CHEFE DERROTADO! Instale o backhaul! (E)",
+    boss_shoot: "[X] ATIRE!",
+    boss_hp: "CHEFE",
   }
 };
 
@@ -846,7 +856,7 @@ const LEVELS = {
     backhaulSpot: { x: 380, y: 105 },
     tokenPositions: [],
     barrelTypes: ['WEATHER'],
-    barrelSpawnRate: 90,
+    barrelSpawnRate: 210,
     villainPos: { x: 350, y: 80 },
     movingPlatforms: [],
     hasGhost: false,
@@ -967,6 +977,8 @@ const game = {
   lightningFlash: 0,
   bossTokens: [],
   bossLicenseCollected: 0,
+  bossTokenTimer: 0,
+  strikeX: 0,
   movingPlatforms: [],
   ghosts: [],
   gameOverTimer: 0,
@@ -1073,6 +1085,7 @@ function loadLevel(num) {
   game.lightningFlash = 0;
   game.bossLicenseCollected = 0;
   game.bossTokens = [];
+  game.bossTokenTimer = 0;
   game.levelTimer = 0;
 
   // Deep copy antenna states
@@ -1174,9 +1187,8 @@ function spawnBarrel() {
 
   // Boss: spawn more barrels
   if (lvl.isBoss) {
-    for (let i = 0; i < 3; i++) {
-      const d = i === 0 ? -1 : (i === 1 ? 1 : (Math.random() > 0.5 ? 1 : -1));
-      game.barrels.push({ ...barrel, dir: d, vx: barrel.speed * d, x: vp.x + 16 + (i-1)*20 });
+    for (const d of [-1, 1]) {
+      game.barrels.push({ ...barrel, dir: d, vx: barrel.speed * d, x: vp.x + 16 + d*20 });
     }
   } else {
     game.barrels.push(barrel);
@@ -1206,12 +1218,19 @@ function nextLevel() {
   startMusic();
 }
 
+// The licensed shield absorbs one hit. In the boss level, one more token renews it.
+function breakShield() {
+  player.hasLicensedSpectrum = false;
+  game.invincibleTimer = Math.max(game.invincibleTimer, 60);
+  if (getLevelData().isBoss && !game.bossDefeated) {
+    game.bossLicenseCollected = LEVELS[4].licenseTokensNeeded - 1;
+    game.bossTokenTimer = 120;
+  }
+}
+
 function killPlayer() {
   if (game.invincibleTimer > 0) return;
-  if (player.hasLicensedSpectrum && game.currentLevel === 4) {
-    // Shield absorbs hit
-    return;
-  }
+  if (player.hasLicensedSpectrum) { breakShield(); return; }
   player.dead = true;
   player.deadTimer = 90;
   playDeath();
@@ -1230,6 +1249,7 @@ function respawnOrGameOver() {
     game.barrels = [];
     game.barrelTimer = 0;
     game.weatherPauseTimer = 0;
+    game.lightningTimer = 0;
   }
 }
 
@@ -1412,8 +1432,11 @@ function update() {
 
   // ---- Shooting (X or F key) ----
   if (game.shootCooldown > 0) game.shootCooldown--;
-  const canShoot = player.hasLicensedSpectrum || (getLevelData() && getLevelData().isBoss);
-  if (isShoot() && canShoot && game.shootCooldown <= 0 && !player.isInstalling) {
+  if (isShoot() && lvl.isBoss && !game.bossDefeated && !player.hasLicensedSpectrum && game.shootCooldown <= 0) {
+    game.shootCooldown = 90;
+    addFloatingText(400, 300, S('boss_instruction'), '#FF4444', 80);
+  }
+  if (isShoot() && player.hasLicensedSpectrum && game.shootCooldown <= 0 && !player.isInstalling) {
     game.shootCooldown = 20; // Fire rate limit
     const dir = player.facing === 'right' ? 1 : -1;
     // Auto-aim toward boss if in boss level
@@ -1481,6 +1504,8 @@ function update() {
           addParticles(bossCX, bossCY, '#FF00FF', 30);
           addParticles(bossCX, bossCY, '#FFD700', 20);
           game.barrels = [];
+          game.lightningTimer = 0;
+          game.weatherPauseTimer = 0;
         }
         continue;
       }
@@ -1577,14 +1602,15 @@ function update() {
           player.licensedCount++;
           if (lvl.isBoss) {
             game.bossLicenseCollected++;
-            if (game.bossLicenseCollected >= 3) {
+            if (game.bossLicenseCollected >= lvl.licenseTokensNeeded) {
               player.hasLicensedSpectrum = true;
+              game.shootCooldown = 0;
               playLicensedActivate();
               addFloatingText(400, 250, S('spectrum_licensed'), '#FFD700', 120);
             } else {
-              addFloatingText(400, 300, `${game.bossLicenseCollected}/3`, '#FFD700', 60);
+              addFloatingText(400, 300, `${game.bossLicenseCollected}/${lvl.licenseTokensNeeded}`, '#FFD700', 60);
               // Spawn next token
-              setTimeout(() => { if (game.state === 'PLAYING') spawnBossToken(); }, 2000);
+              game.bossTokenTimer = 120;
             }
           } else {
             player.hasLicensedSpectrum = true;
@@ -1607,6 +1633,8 @@ function update() {
     }
   }
 
+  if (game.bossTokenTimer > 0 && --game.bossTokenTimer === 0) spawnBossToken();
+
   // ---- Barrel spawning ----
   if (!game.bossDefeated) {
     game.barrelTimer++;
@@ -1623,9 +1651,9 @@ function update() {
   updateBarrels(lvl);
 
   // ---- Weather pause/lightning ----
-  if (lvl.barrelTypes.includes('WEATHER') || lvl.isBoss) {
+  if (lvl.barrelTypes.includes('WEATHER') && !game.bossDefeated) {
     game.weatherPauseTimer++;
-    if (game.weatherPauseTimer >= 480) { // 8 seconds
+    if (game.weatherPauseTimer >= WEATHER_EVERY) {
       game.weatherPauseTimer = 0;
       game.lightningFlash = 15;
       playThunder();
@@ -1645,11 +1673,13 @@ function update() {
   }
 
   // Boss lightning strikes
-  if (lvl.isBoss && game.frameCount % 180 === 0) {
+  if (lvl.isBoss && !game.bossDefeated) game.lightningTimer++;
+  if (game.lightningTimer === STRIKE_EVERY - WARN_FRAMES) game.strikeX = Math.random() * (W - 40) + 20;
+  if (game.lightningTimer >= STRIKE_EVERY) {
+    game.lightningTimer = 0;
     game.lightningFlash = 10;
     playThunder();
-    // Random lightning position
-    const lx = Math.random() * (W - 40) + 20;
+    const lx = game.strikeX;
     addParticles(lx, 100, '#FFFF00', 8);
     if (Math.abs(player.x + PLAYER_W/2 - lx) < 30) {
       killPlayer();
@@ -1777,13 +1807,13 @@ function updateBarrels(lvl) {
         player.score += 50;
         continue;
       }
-      if (player.hasLicensedSpectrum && b.type === 'WEATHER') {
-        // Shield deflects weather
+      if (player.hasLicensedSpectrum) {
+        // Shield deflects any barrel
         addParticles(b.x + 8, b.y + 8, '#FFD700', 10);
         game.barrels.splice(i, 1);
         player.score += 150;
         addFloatingText(b.x, b.y - 10, '+150', '#FFD700', 45);
-        if (game.currentLevel !== 4) player.hasLicensedSpectrum = false; // Single use outside boss
+        breakShield();
         continue;
       }
       if (b.type === 'REGULATORY') {
@@ -2139,6 +2169,23 @@ function renderGame() {
     }
   }
 
+  // Lightning warnings: where it is about to strike
+  const blinkOn = game.frameCount % 10 < 6;
+  if (game.lightningTimer >= STRIKE_EVERY - WARN_FRAMES) {
+    ctx.fillStyle = blinkOn ? '#FFFF0055' : '#FFFF0022';
+    ctx.fillRect(game.strikeX - 30, GAME_TOP, 60, GAME_BOT - GAME_TOP);
+  }
+  if (game.weatherPauseTimer >= WEATHER_EVERY - WARN_FRAMES && blinkOn) {
+    ctx.strokeStyle = '#FFFF00';
+    ctx.lineWidth = 2;
+    for (const b of game.barrels) {
+      if (b.type !== 'WEATHER') continue;
+      ctx.beginPath();
+      ctx.arc(b.x + 8, b.y + 8, 45, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
   // Villain
   if (lvl.villainPos && !game.bossDefeated) {
     // Boss hit flash
@@ -2181,7 +2228,7 @@ function renderGame() {
       ctx.fillStyle = '#FFF';
       ctx.font = 'bold 7px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(`BOSS: ${game.bossHP}/${game.bossMaxHP}`, bx + bw/2, by - 3);
+      ctx.fillText(`${S('boss_hp')}: ${game.bossHP}/${game.bossMaxHP}`, bx + bw/2, by - 3);
     }
   } else if (game.bossDefeated && game.bossDefeatTimer > 0) {
     // Boss defeat explosion particles
@@ -2273,16 +2320,16 @@ function renderGame() {
       ctx.fillStyle = '#00FF00';
       ctx.font = 'bold 14px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('BOSS DEFEATED! Install the backhaul! (E)', W/2, GAME_TOP + 25);
+      ctx.fillText(S('boss_defeated'), W/2, GAME_TOP + 25);
     } else {
       const msg = player.hasLicensedSpectrum
-        ? S('spectrum_licensed') + '  [X] to SHOOT!'
-        : S('spectrum_unlicensed');
+        ? S('spectrum_licensed') + ' ' + S('boss_shoot')
+        : `${S('spectrum_unlicensed')} ${game.bossLicenseCollected}/${lvl.licenseTokensNeeded}`;
       const col = player.hasLicensedSpectrum ? '#00FF00' : '#FF4444';
       ctx.fillStyle = col;
       ctx.font = 'bold 14px monospace';
-      ctx.textAlign = 'center';
-      if (game.frameCount % 40 < 30) ctx.fillText(msg, W/2, GAME_TOP + 25);
+      ctx.textAlign = 'left'; // the centre belongs to the boss HP bar
+      if (game.frameCount % 40 < 30) ctx.fillText(msg, 8, GAME_TOP + 20);
     }
   }
 
