@@ -1,10 +1,10 @@
 # 🗼 Spectrum Kong — Fight the Interference King
 
-**Spectrum Kong** es un juego retro arcade inspirado en Donkey Kong, creado para la comunidad WISP (Wireless Internet Service Providers).
+**Spectrum Kong** es un retro arcade climber creado para la comunidad WISP (Wireless Internet Service Providers).
 
 Juegas como un técnico WISP escalando torres de telecom, esquivando barriles de competidores, tormentas de clima y multas regulatorias, mientras recolectas tokens de espectro e instalas antenas para derrotar al **Interference King**.
 
-- 🎮 **4 niveles + boss fight** con mecánicas únicas
+- 🎮 **3 niveles + boss fight** con mecánicas únicas
 - 🌐 **3 idiomas**: English, Español, Português
 - 🔊 **Soundtrack 8-bit** sintetizado con Web Audio API (sin archivos externos)
 - 🏆 **High score** persistente con `localStorage`
@@ -23,7 +23,8 @@ Juegas como un técnico WISP escalando torres de telecom, esquivando barriles de
 - **Flechas / WASD** — Moverse y escalar
 - **SPACE** — Saltar
 - **E** — Instalar antenas y backhaul
-- **X** — Disparar ondas de radio (boss fight)
+- **X** — Disparar ondas de radio (boss fight, con espectro licenciado)
+- **ESC / P** — Pausa
 
 ---
 
@@ -120,6 +121,7 @@ La versión actual es totalmente jugable. El objetivo de la v2.0 es convertir Sp
 - Web Audio API (sonido 8-bit generado al vuelo)
 - Sin imágenes externas (pixel art dibujado vía Canvas)
 - Sin dependencias, sin build, un solo archivo HTML
+- Prueba rápida de la lógica: `node selfcheck.js`
 
 ---
 
