@@ -7,7 +7,7 @@
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { background: #000; display: flex; justify-content: center; align-items: center; height: 100vh; overflow: hidden; font-family: monospace; }
-    canvas { image-rendering: pixelated; image-rendering: crisp-edges; border: 2px solid #222; }
+    canvas { width: min(100vw, 133.33vh); aspect-ratio: 4 / 3; image-rendering: pixelated; image-rendering: crisp-edges; border: 2px solid #222; }
   </style>
 </head>
 <body>
@@ -97,6 +97,15 @@ const STRINGS = {
     victory_sub: "THE INTERFERENCE KING IS DOWN. NETWORK UP!",
     copied: "COPIED!",
     copy_failed: "COULD NOT COPY",
+    lang_hint: "ARROWS: LANGUAGE   SPACE: CONTINUE",
+    instr_hazards: "HAZARDS",
+    instr_you: "YOU",
+    instr_boss: "THE BOSS",
+    press_space: "PRESS SPACE",
+    click_copy: "CLICK TO COPY SCORE / PRESS SPACE",
+    press_enter: "PRESS ENTER TO CONFIRM",
+    high_scores: "HIGH SCORES",
+    antennas: "ANTENNAS",
   },
   ES: {
     title: "SPECTRUM KONG", subtitle: "Sube torres. Instala antenas. Sobrevive la interferencia.",
@@ -155,6 +164,15 @@ const STRINGS = {
     victory_sub: "CAYÓ EL REY DE LA INTERFERENCIA. ¡RED ACTIVA!",
     copied: "¡COPIADO!",
     copy_failed: "NO SE PUDO COPIAR",
+    lang_hint: "FLECHAS: IDIOMA   ESPACIO: CONTINUAR",
+    instr_hazards: "PELIGROS",
+    instr_you: "TÚ",
+    instr_boss: "EL JEFE",
+    press_space: "PRESIONA ESPACIO",
+    click_copy: "CLIC PARA COPIAR PUNTOS / PRESIONA ESPACIO",
+    press_enter: "PRESIONA ENTER PARA CONFIRMAR",
+    high_scores: "MEJORES PUNTAJES",
+    antennas: "ANTENAS",
   },
   PT: {
     title: "SPECTRUM KONG", subtitle: "Suba torres. Instale antenas. Sobreviva \u00E0 interfer\u00EAncia.",
@@ -213,10 +231,30 @@ const STRINGS = {
     victory_sub: "O REI DA INTERFERÊNCIA CAIU. REDE ATIVA!",
     copied: "COPIADO!",
     copy_failed: "NÃO FOI POSSÍVEL COPIAR",
+    lang_hint: "SETAS: IDIOMA   ESPAÇO: CONTINUAR",
+    instr_hazards: "PERIGOS",
+    instr_you: "VOCÊ",
+    instr_boss: "O CHEFE",
+    press_space: "PRESSIONE ESPAÇO",
+    click_copy: "CLIQUE PARA COPIAR PONTOS / PRESSIONE ESPAÇO",
+    press_enter: "PRESSIONE ENTER PARA CONFIRMAR",
+    high_scores: "MELHORES PONTUAÇÕES",
+    antennas: "ANTENAS",
   }
 };
 
 let lang = 'EN';
+try { const saved = localStorage.getItem('spectrumKongLang'); if (Object.keys(STRINGS).includes(saved)) lang = saved; } catch(e) {}
+document.documentElement.lang = lang.toLowerCase();
+function setLang(code) {
+  lang = code;
+  document.documentElement.lang = code.toLowerCase();
+  try { localStorage.setItem('spectrumKongLang', code); } catch(e) {}
+}
+function cycleLang(step) {
+  const codes = Object.keys(STRINGS);
+  setLang(codes[(codes.indexOf(lang) + step + codes.length) % codes.length]);
+}
 function S(key) { return STRINGS[lang][key] || STRINGS.EN[key] || key; }
 
 // ============================================================
@@ -410,6 +448,10 @@ document.addEventListener('keydown', e => {
     if (easterInput.endsWith('MIMOSA')) { game.invincibleTimer = 1800; addFloatingText(400, 300, 'INVINCIBLE 30s!', '#FFD700', 120); }
   }
   const confirm = e.code === 'Space';
+  if (game.state === 'LANGUAGE_SELECT' || game.state === 'TITLE') {
+    if (e.code === 'ArrowLeft') cycleLang(-1);
+    if (e.code === 'ArrowRight') cycleLang(1);
+  }
   // One transition per key press
   switch (game.state) {
     case 'LANGUAGE_SELECT':
@@ -660,12 +702,27 @@ function drawLadder(x, y, h) {
 function drawToken(x, y, type, frame) {
   const colors = { '2.4GHz': '#00FFFF', '5GHz': '#FFFF00', 'CBRS': '#FF00FF', 'LICENSED': frame % 20 < 10 ? '#FFD700' : '#FFFFFF' };
   ctx.fillStyle = colors[type] || '#00FFFF';
-  const w = Math.abs(Math.cos(frame * 0.1)) * 10 + 4;
-  ctx.fillRect(x + (14 - w) / 2, y, w, 14);
+  const w = Math.abs(Math.cos(frame * 0.1)) * 10 + 6;
+  // One shape per band, so they do not depend on color
+  ctx.save();
+  ctx.translate(x + 7, y + 7);
+  ctx.beginPath();
+  if (type === '2.4GHz') {
+    ctx.ellipse(0, 0, w / 2, 8, 0, 0, Math.PI * 2);
+  } else {
+    const shape = {
+      '5GHz': [[0, -9], [0.6, 8], [-0.6, 8]],                                        // triangle
+      'CBRS': [[0, -9], [0.6, 0], [0, 9], [-0.6, 0]],                                // diamond
+      'LICENSED': [[-0.55, -8], [0.55, -8], [0.55, 2], [0, 9], [-0.55, 2]],          // shield
+    }[type];
+    shape.forEach(([px, py]) => ctx.lineTo(px * w, py));
+  }
+  ctx.fill();
   ctx.fillStyle = '#000';
-  ctx.font = 'bold 5px monospace';
+  ctx.font = 'bold 8px monospace';
   ctx.textAlign = 'center';
-  if (w > 7) ctx.fillText(type.substring(0, 3), x + 7, y + 9);
+  if (w > 9) ctx.fillText(type[0], 0, type === '5GHz' ? 7 : 3);
+  ctx.restore();
 }
 
 function drawAntennaSpot(x, y, installed) {
@@ -1965,6 +2022,7 @@ function render() {
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, W, H);
 
+  canvas.onclick = null; // each screen sets its own
   switch (game.state) {
     case 'LANGUAGE_SELECT': renderLanguageSelect(); break;
     case 'TITLE': renderTitle(); break;
@@ -1997,20 +2055,19 @@ function renderLanguageSelect() {
   // Language buttons
   const langs = [['EN', 'ENGLISH', 200], ['ES', 'ESPA\u00D1OL', 400], ['PT', 'PORTUGU\u00CAS', 600]];
   langs.forEach(([code, label, bx]) => {
-    const hover = game.frameCount % 120 < 60;
     ctx.fillStyle = lang === code ? '#4c6ef5' : '#222';
-    ctx.fillRect(bx - 70, 290, 140, 50);
+    ctx.fillRect(bx - 80, 290, 160, 50);
     ctx.strokeStyle = '#4c6ef5';
     ctx.lineWidth = 2;
-    ctx.strokeRect(bx - 70, 290, 140, 50);
+    ctx.strokeRect(bx - 80, 290, 160, 50);
     ctx.fillStyle = '#FFF';
-    ctx.font = 'bold 20px monospace';
+    ctx.font = 'bold 16px monospace';
     ctx.fillText(`[${code}] ${label}`, bx, 322);
   });
 
   ctx.fillStyle = '#888';
   ctx.font = '14px monospace';
-  ctx.fillText('PRESS SPACE TO CONTINUE', W/2, 400);
+  ctx.fillText(S('lang_hint'), W/2, 400);
 
   // Animated technician
   drawPlayer(380 + Math.sin(game.frameCount * 0.03) * 100, 450, game.frameCount % 16 < 8 ? 0 : 1, game.frameCount % 120 < 60 ? 'right' : 'left', 'walk');
@@ -2021,8 +2078,8 @@ function renderLanguageSelect() {
     const mx = (e.clientX - rect.left) * (W / rect.width);
     const my = (e.clientY - rect.top) * (H / rect.height);
     langs.forEach(([code, _, bx]) => {
-      if (mx > bx - 70 && mx < bx + 70 && my > 290 && my < 340) {
-        lang = code;
+      if (mx > bx - 80 && mx < bx + 80 && my > 290 && my < 340) {
+        setLang(code);
         game.state = 'TITLE';
       }
     });
@@ -2088,6 +2145,10 @@ function renderTitle() {
   ctx.fillText(S('copyright'), W/2, 570);
 
   // Language buttons at bottom
+  ctx.fillStyle = '#88AAFF';
+  ctx.font = 'bold 12px monospace';
+  ctx.fillText('<', 318, 550);
+  ctx.fillText('>', 532, 550);
   const langs = ['EN', 'ES', 'PT'];
   langs.forEach((code, i) => {
     const bx = 330 + i * 70;
@@ -2105,7 +2166,7 @@ function renderTitle() {
     const langs2 = ['EN', 'ES', 'PT'];
     langs2.forEach((code, i) => {
       const bx = 330 + i * 70;
-      if (mx > bx && mx < bx + 50 && my > 535 && my < 557) { lang = code; }
+      if (mx > bx && mx < bx + 50 && my > 535 && my < 557) { setLang(code); }
     });
   };
 }
@@ -2123,7 +2184,7 @@ function renderInstructions() {
 
   // Controls section
   ctx.textAlign = 'left';
-  const lx = 80;
+  const lx = 24;
   let y = 80;
   ctx.fillStyle = '#00FF88';
   ctx.font = 'bold 16px monospace';
@@ -2164,7 +2225,7 @@ function renderInstructions() {
   ctx.fillText('  ' + S('instr_boss_tip2'), lx + 10, y); y += 28;
 
   // Tokens — draw on right side
-  const rx = 460;
+  const rx = 470;
   let ry = 80;
   ctx.fillStyle = '#FFD700';
   ctx.font = 'bold 16px monospace';
@@ -2180,7 +2241,7 @@ function renderInstructions() {
   tkInfo.forEach(tk => {
     drawToken(rx, ry - 10, tk.type, game.frameCount);
     ctx.fillStyle = '#CCC';
-    ctx.font = '12px monospace';
+    ctx.font = '11px monospace';
     ctx.fillText(tk.desc, rx + 22, ry);
     ry += 28;
   });
@@ -2189,7 +2250,7 @@ function renderInstructions() {
   ry += 10;
   ctx.fillStyle = '#FF4444';
   ctx.font = 'bold 14px monospace';
-  ctx.fillText('HAZARDS', rx, ry); ry += 22;
+  ctx.fillText(S('instr_hazards'), rx, ry); ry += 22;
   drawCompetitorBarrel(rx, ry - 12, game.frameCount * 0.05);
   ctx.fillStyle = '#CCC';
   ctx.font = '12px monospace';
@@ -2203,9 +2264,9 @@ function renderInstructions() {
   drawPlayer(rx + 10, ry - 5, game.frameCount % 16 < 8 ? 0 : 1, 'right', 'walk');
   ctx.fillStyle = '#CCC';
   ctx.font = '12px monospace';
-  ctx.fillText('= YOU', rx + 35, ry + 8); ry += 30;
+  ctx.fillText('= ' + S('instr_you'), rx + 35, ry + 8); ry += 30;
   drawVillain(rx + 2, ry - 10, game.frameCount, false);
-  ctx.fillText('= THE BOSS', rx + 40, ry + 8);
+  ctx.fillText('= ' + S('instr_boss'), rx + 40, ry + 8);
 
   // Continue prompt
   ctx.textAlign = 'center';
@@ -2217,7 +2278,6 @@ function renderInstructions() {
 }
 
 function renderGame() {
-  canvas.onclick = null;
   const lvl = getLevelData();
   if (!lvl) return;
 
@@ -2443,6 +2503,11 @@ function renderHUD() {
   ctx.font = 'bold 14px monospace';
   ctx.textAlign = 'left';
   ctx.fillText(`${S('score')}: ${String(player.score).padStart(6, '0')}`, 10, 28);
+  if (game.antennaStates.length) {
+    const done = game.antennaStates.filter(a => a.installed).length;
+    ctx.fillStyle = done === game.antennaStates.length ? '#00FF00' : '#FFAA00';
+    ctx.fillText(`${S('antennas')} ${done}/${game.antennaStates.length}`, 155, 28);
+  }
 
   ctx.textAlign = 'center';
   const lvlName = S(getLevelData()?.name_key || 'level1_name');
@@ -2467,8 +2532,7 @@ function renderHUD() {
   ctx.font = '10px monospace';
   ctx.textAlign = 'left';
   ctx.fillText(`HI: ${String(game.highScores[0]?.score || 0).padStart(6, '0')}`, 10, H - 6);
-  ctx.textAlign = 'center';
-  ctx.fillText(`[${lang}]`, W/2, H - 6);
+  ctx.fillText(`[${lang}]`, 90, H - 6);
   ctx.textAlign = 'right';
   ctx.fillText(S('copyright'), W - 10, H - 6);
 }
@@ -2519,7 +2583,7 @@ function renderLevelClear() {
   if (game.levelClearTimer > 120) {
     ctx.fillStyle = game.frameCount % 40 < 25 ? '#FFF' : '#000';
     ctx.font = '14px monospace';
-    ctx.fillText('PRESS SPACE', W/2, 470);
+    ctx.fillText(S('press_space'), W/2, 470);
   }
 }
 
@@ -2586,7 +2650,7 @@ function renderGameOver() {
   if (game.gameOverTimer > 100) {
     ctx.fillStyle = '#4c6ef5';
     ctx.font = '12px monospace';
-    ctx.fillText('CLICK TO COPY SCORE / PRESS SPACE', W/2, 400);
+    ctx.fillText(S('click_copy'), W/2, 400);
 
     canvas.onclick = () => {
       const shareText = S('share').replace('%SCORE%', player.score);
@@ -2599,7 +2663,7 @@ function renderGameOver() {
   if (game.gameOverTimer > 60 && game.frameCount % 40 < 25) {
     ctx.fillStyle = '#FFFF00';
     ctx.font = '14px monospace';
-    ctx.fillText('PRESS SPACE', W/2, 460);
+    ctx.fillText(S('press_space'), W/2, 460);
   }
 
   // Floating texts
@@ -2651,13 +2715,13 @@ function renderHighScoreEntry() {
   if (game.initials.length > 0) {
     ctx.fillStyle = game.frameCount % 40 < 25 ? '#00FF00' : '#000';
     ctx.font = '14px monospace';
-    ctx.fillText('PRESS ENTER TO CONFIRM', W/2, 440);
+    ctx.fillText(S('press_enter'), W/2, 440);
   }
 
   // High score table
   ctx.fillStyle = '#888';
   ctx.font = '14px monospace';
-  ctx.fillText('--- HIGH SCORES ---', W/2, 490);
+  ctx.fillText(`--- ${S('high_scores')} ---`, W/2, 490);
   game.highScores.forEach((hs, i) => {
     ctx.fillStyle = '#CCC';
     ctx.fillText(`${i+1}. ${hs.name}  ${String(hs.score).padStart(6,'0')}`, W/2, 515 + i * 20);
