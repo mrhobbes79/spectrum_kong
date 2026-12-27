@@ -7,7 +7,8 @@
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { background: #000; display: flex; justify-content: center; align-items: center; height: 100vh; overflow: hidden; font-family: monospace; }
-    canvas { width: min(100vw, 133.33vh); aspect-ratio: 4 / 3; image-rendering: pixelated; image-rendering: crisp-edges; border: 2px solid #222; }
+    canvas { width: min(100vw, calc(100vh * 4 / 3)); aspect-ratio: 4 / 3; image-rendering: pixelated; image-rendering: crisp-edges; outline: 2px solid #222; }
+    @media (max-width: 799px), (max-height: 599px) { canvas { image-rendering: auto; } } /* shrinking with crisp pixels drops whole rows */
   </style>
 </head>
 <body>
@@ -483,7 +484,9 @@ document.addEventListener('keydown', e => {
       break;
     case 'HIGH_SCORE_ENTRY':
       e.preventDefault();
-      if (e.code === 'Backspace') game.initials = game.initials.slice(0, -1);
+      game.initialsIdle = 0;
+      if (e.code === 'Escape') saveHighScore();
+      else if (e.code === 'Backspace') game.initials = game.initials.slice(0, -1);
       else if (e.key.length === 1 && /[A-Za-z0-9]/.test(e.key) && game.initials.length < 3) game.initials += e.key.toUpperCase();
       else if (e.code === 'Enter' && game.initials.length > 0) saveHighScore();
       break;
@@ -1111,6 +1114,7 @@ const game = {
   helpFromPause: false,
   levelClearTimer: 0,
   initials: '',
+  initialsIdle: 0,
   highScores: [],
   rainbowMode: false,
   invincibleTimer: 0,
@@ -1140,7 +1144,7 @@ function loadHighScores() {
 }
 
 function saveHighScore() {
-  game.highScores.push({ name: game.initials, score: player.score });
+  game.highScores.push({ name: game.initials || 'AAA', score: player.score });
   game.highScores.sort((a, b) => b.score - a.score);
   game.highScores = game.highScores.slice(0, 5);
   try { localStorage.setItem('spectrumKongScores', JSON.stringify(game.highScores)); }
@@ -1153,6 +1157,7 @@ function checkHighScore() {
   if (player.score > lowest) {
     game.state = 'HIGH_SCORE_ENTRY';
     game.initials = '';
+    game.initialsIdle = 0;
   } else {
     game.state = 'TITLE';
   }
@@ -1393,11 +1398,14 @@ function respawnOrGameOver() {
 // ============================================================
 function update() {
   game.frameCount++;
-  game.levelTimer++;
   if (game.shakeTimer > 0) game.shakeTimer--;
-  if (game.invincibleTimer > 0) game.invincibleTimer--;
+  if (game.lightningFlash > 0) game.lightningFlash--;
+  // An abandoned initials screen saves itself after 30 s
+  if (game.state === 'HIGH_SCORE_ENTRY' && ++game.initialsIdle >= 1800) saveHighScore();
 
   if (game.state !== 'PLAYING') return;
+  game.levelTimer++;
+  if (game.invincibleTimer > 0) game.invincibleTimer--;
 
   const lvl = getLevelData();
   if (!lvl) return;
@@ -1858,7 +1866,6 @@ function update() {
   // ---- Update effects ----
   updateParticles();
   updateFloatingTexts();
-  if (game.lightningFlash > 0) game.lightningFlash--;
 }
 
 function updateBarrels(lvl) {
