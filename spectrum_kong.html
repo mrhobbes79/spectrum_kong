@@ -88,6 +88,13 @@ const STRINGS = {
     boss_defeated: "BOSS DEFEATED! Install the backhaul! (E)",
     boss_shoot: "[X] SHOOT!",
     boss_hp: "BOSS",
+    instr_pause: "ESC / P - Pause",
+    instr_back: "PRESS SPACE TO GO BACK",
+    pause_resume: "RESUME",
+    pause_quit: "QUIT TO TITLE",
+    pause_hint: "UP / DOWN + SPACE",
+    victory: "YOU WIN!",
+    victory_sub: "THE INTERFERENCE KING IS DOWN. NETWORK UP!",
   },
   ES: {
     title: "SPECTRUM KONG", subtitle: "Sube torres. Instala antenas. Sobrevive la interferencia.",
@@ -137,6 +144,13 @@ const STRINGS = {
     boss_defeated: "¡JEFE DERROTADO! ¡Instala el backhaul! (E)",
     boss_shoot: "[X] ¡DISPARA!",
     boss_hp: "JEFE",
+    instr_pause: "ESC / P - Pausa",
+    instr_back: "PRESIONA ESPACIO PARA VOLVER",
+    pause_resume: "CONTINUAR",
+    pause_quit: "SALIR AL TÍTULO",
+    pause_hint: "ARRIBA / ABAJO + ESPACIO",
+    victory: "¡VICTORIA!",
+    victory_sub: "CAYÓ EL REY DE LA INTERFERENCIA. ¡RED ACTIVA!",
   },
   PT: {
     title: "SPECTRUM KONG", subtitle: "Suba torres. Instale antenas. Sobreviva \u00E0 interfer\u00EAncia.",
@@ -186,6 +200,13 @@ const STRINGS = {
     boss_defeated: "CHEFE DERROTADO! Instale o backhaul! (E)",
     boss_shoot: "[X] ATIRE!",
     boss_hp: "CHEFE",
+    instr_pause: "ESC / P - Pausa",
+    instr_back: "PRESSIONE ESPAÇO PARA VOLTAR",
+    pause_resume: "CONTINUAR",
+    pause_quit: "SAIR PARA O TÍTULO",
+    pause_hint: "CIMA / BAIXO + ESPAÇO",
+    victory: "VITÓRIA!",
+    victory_sub: "O REI DA INTERFERÊNCIA CAIU. REDE ATIVA!",
   }
 };
 
@@ -371,30 +392,68 @@ const keys = {};
 let easterInput = '';
 
 document.addEventListener('keydown', e => {
-  keys[e.code] = true;
   // Prevent browser defaults for all game keys during gameplay
-  const gameKeys = ['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD','KeyE','KeyX','KeyF'];
+  const gameKeys = ['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD','KeyE','KeyX','KeyF','Escape'];
   if (gameKeys.includes(e.code)) e.preventDefault();
+  if (e.repeat) return; // a held key must not walk through the screens
+  keys[e.code] = true;
   if (game.state === 'TITLE' || game.state === 'LANGUAGE_SELECT') {
     easterInput += e.key.toUpperCase();
     if (easterInput.length > 10) easterInput = easterInput.slice(-10);
     if (easterInput.endsWith('WISPA')) { game.rainbowMode = true; addFloatingText(400, 300, 'RAINBOW MODE!', '#FF00FF', 120); }
     if (easterInput.endsWith('MIMOSA')) { game.invincibleTimer = 1800; addFloatingText(400, 300, 'INVINCIBLE 30s!', '#FFD700', 120); }
   }
-  if (game.state === 'TITLE' && e.code === 'Space') { e.preventDefault(); game.state = 'INSTRUCTIONS'; }
-  if (game.state === 'TITLE' && e.code === 'KeyH') { e.preventDefault(); game.state = 'INSTRUCTIONS'; }
-  if (game.state === 'INSTRUCTIONS' && e.code === 'Space') { e.preventDefault(); startGame(); }
-  if (game.state === 'LANGUAGE_SELECT' && e.code === 'Space') { e.preventDefault(); game.state = 'TITLE'; }
-  if (game.state === 'GAME_OVER' && e.code === 'Space') { e.preventDefault(); checkHighScore(); }
-  if (game.state === 'HIGH_SCORE_ENTRY') {
-    e.preventDefault();
-    if (e.code === 'Backspace' && game.initials.length > 0) game.initials = game.initials.slice(0, -1);
-    else if (e.key.length === 1 && /[A-Za-z0-9]/.test(e.key) && game.initials.length < 3) game.initials += e.key.toUpperCase();
-    else if (e.code === 'Enter' && game.initials.length > 0) saveHighScore();
+  const confirm = e.code === 'Space';
+  // One transition per key press
+  switch (game.state) {
+    case 'LANGUAGE_SELECT':
+      if (confirm) game.state = 'TITLE';
+      break;
+    case 'TITLE':
+      if (confirm || e.code === 'KeyH') { game.helpFromPause = false; game.state = 'INSTRUCTIONS'; }
+      break;
+    case 'INSTRUCTIONS':
+      if (game.helpFromPause) { if (confirm || e.code === 'Escape') game.state = 'PAUSED'; }
+      else if (confirm) startGame();
+      else if (e.code === 'Escape') game.state = 'TITLE';
+      break;
+    case 'PLAYING':
+      if (e.code === 'Escape' || e.code === 'KeyP') pauseGame();
+      break;
+    case 'PAUSED':
+      if (e.code === 'Escape' || e.code === 'KeyP') resumeGame();
+      else if (e.code === 'ArrowUp' || e.code === 'KeyW') game.pauseChoice = (game.pauseChoice + PAUSE_MENU.length - 1) % PAUSE_MENU.length;
+      else if (e.code === 'ArrowDown' || e.code === 'KeyS') game.pauseChoice = (game.pauseChoice + 1) % PAUSE_MENU.length;
+      else if (confirm || e.code === 'Enter') PAUSE_MENU[game.pauseChoice].run();
+      break;
+    case 'LEVEL_CLEAR':
+      if (confirm && game.levelClearTimer > 60) nextLevel();
+      break;
+    case 'GAME_OVER':
+    case 'VICTORY':
+      if (confirm && game.gameOverTimer > 60) checkHighScore();
+      break;
+    case 'HIGH_SCORE_ENTRY':
+      e.preventDefault();
+      if (e.code === 'Backspace') game.initials = game.initials.slice(0, -1);
+      else if (e.key.length === 1 && /[A-Za-z0-9]/.test(e.key) && game.initials.length < 3) game.initials += e.key.toUpperCase();
+      else if (e.code === 'Enter' && game.initials.length > 0) saveHighScore();
+      break;
   }
-  if (game.state === 'LEVEL_CLEAR' && e.code === 'Space') { e.preventDefault(); nextLevel(); }
 });
 document.addEventListener('keyup', e => { keys[e.code] = false; });
+// Losing focus loses the keyup events: release everything and pause
+window.addEventListener('blur', () => { clearKeys(); if (game.state === 'PLAYING') pauseGame(); });
+
+function clearKeys() { for (const k in keys) keys[k] = false; }
+
+const PAUSE_MENU = [
+  { key: 'pause_resume', run: resumeGame },
+  { key: 'instr_title', run() { game.helpFromPause = true; game.state = 'INSTRUCTIONS'; } },
+  { key: 'pause_quit', run() { game.state = 'TITLE'; } },
+];
+function pauseGame() { game.state = 'PAUSED'; game.pauseChoice = 0; stopMusic(); }
+function resumeGame() { clearKeys(); game.state = 'PLAYING'; startMusic(); }
 
 function isLeft() { return keys['ArrowLeft'] || keys['KeyA']; }
 function isRight() { return keys['ArrowRight'] || keys['KeyD']; }
@@ -985,6 +1044,8 @@ const game = {
   movingPlatforms: [],
   ghosts: [],
   gameOverTimer: 0,
+  pauseChoice: 0,
+  helpFromPause: false,
   levelClearTimer: 0,
   initials: '',
   highScores: [],
@@ -1080,6 +1141,7 @@ function loadLevel(num) {
   const lvl = LEVELS[num];
   if (!lvl) return;
   resetPlayer();
+  clearKeys();
   game.barrels = [];
   game.tokens = [];
   game.particles = [];
@@ -1211,7 +1273,8 @@ function nextLevel() {
   game.currentLevel++;
   if (game.currentLevel > 4) {
     // Game complete!
-    game.state = 'GAME_OVER';
+    game.state = 'VICTORY';
+    game.floatingTexts = [];
     game.gameOverTimer = 0;
     stopMusic();
     return;
@@ -1898,7 +1961,9 @@ function render() {
     case 'INSTRUCTIONS': renderInstructions(); break;
     case 'PLAYING': renderGame(); break;
     case 'LEVEL_CLEAR': renderLevelClear(); break;
-    case 'GAME_OVER': renderGameOver(); break;
+    case 'PAUSED': renderPaused(); break;
+    case 'GAME_OVER':
+    case 'VICTORY': renderGameOver(); break;
     case 'HIGH_SCORE_ENTRY': renderHighScoreEntry(); break;
   }
 
@@ -2059,7 +2124,8 @@ function renderInstructions() {
   ctx.fillText(S('instr_move'), lx + 10, y); y += 18;
   ctx.fillText(S('instr_jump'), lx + 10, y); y += 18;
   ctx.fillText(S('instr_install'), lx + 10, y); y += 18;
-  ctx.fillText(S('instr_shoot'), lx + 10, y); y += 28;
+  ctx.fillText(S('instr_shoot'), lx + 10, y); y += 18;
+  ctx.fillText(S('instr_pause'), lx + 10, y); y += 28;
 
   // Objective
   ctx.fillStyle = '#00FF88';
@@ -2136,7 +2202,7 @@ function renderInstructions() {
   if (game.frameCount % 60 < 40) {
     ctx.fillStyle = '#FFFF00';
     ctx.font = 'bold 18px monospace';
-    ctx.fillText(S('instr_continue'), W/2, 575);
+    ctx.fillText(S(game.helpFromPause ? 'instr_back' : 'instr_continue'), W/2, 575);
   }
 }
 
@@ -2447,18 +2513,50 @@ function renderLevelClear() {
   }
 }
 
+function renderPaused() {
+  renderGame();
+  ctx.fillStyle = '#000000BB';
+  ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#FFD700';
+  ctx.font = 'bold 40px monospace';
+  ctx.fillText(S('paused'), W/2, 210);
+  ctx.font = 'bold 18px monospace';
+  PAUSE_MENU.forEach((item, i) => {
+    const on = i === game.pauseChoice;
+    ctx.fillStyle = on ? '#FFFF00' : '#AAA';
+    ctx.fillText(on ? `> ${S(item.key)} <` : S(item.key), W/2, 290 + i * 36);
+  });
+  ctx.fillStyle = '#88AAFF';
+  ctx.font = '12px monospace';
+  ctx.fillText(S('pause_hint'), W/2, 420);
+}
+
 function renderGameOver() {
+  const won = game.state === 'VICTORY';
   game.gameOverTimer++;
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, W, H);
 
-  // Red tint
+  // Red tint (green when the network is up)
   const redAlpha = Math.min(game.gameOverTimer / 60, 0.3);
-  ctx.fillStyle = `rgba(255,0,0,${redAlpha})`;
+  ctx.fillStyle = won ? `rgba(0,120,60,${redAlpha})` : `rgba(255,0,0,${redAlpha})`;
   ctx.fillRect(0, 0, W, H);
 
+  if (won) {
+    drawStars();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#00FFFF';
+    ctx.font = 'bold 18px monospace';
+    ctx.fillText(S('victory_sub'), W/2, 295);
+    // The technician next to a working antenna
+    drawAntennaSpot(410, 160, true);
+    drawPlayer(380, 136, game.frameCount % 16 < 8 ? 0 : 1, 'right', 'walk');
+    drawPlatform(340, 160, 120);
+  }
+
   // Letters fall in
-  const text = S('game_over');
+  const text = S(won ? 'victory' : 'game_over');
   ctx.font = 'bold 48px monospace';
   ctx.textAlign = 'center';
   for (let i = 0; i < text.length; i++) {
@@ -2466,7 +2564,7 @@ function renderGameOver() {
     const elapsed = game.gameOverTimer - delay;
     if (elapsed <= 0) continue;
     const yOff = elapsed < 20 ? -200 + elapsed * 10 : 0;
-    ctx.fillStyle = '#FF0000';
+    ctx.fillStyle = won ? '#FFD700' : '#FF0000';
     ctx.fillText(text[i], W/2 - (text.length * 14) + i * 28 + 14, 250 + yOff);
   }
 
