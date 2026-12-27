@@ -83,7 +83,7 @@ const STRINGS = {
     instr_tokens: "TOKENS",
     instr_tk1: "2.4GHz (cyan) = +100 pts + speed boost",
     instr_tk2: "5GHz (yellow) = +200 pts + jump boost",
-    instr_tk3: "CBRS (magenta) = +300 pts + destroys barrels",
+    instr_tk3: "CBRS = +300 pts + destroys nearby barrels",
     instr_tk4: "LICENSED (gold) = +500 pts + shield",
     instr_continue: "PRESS SPACE TO START THE GAME",
     boss_defeated: "BOSS DEFEATED! Install the backhaul! (E)",
@@ -150,7 +150,7 @@ const STRINGS = {
     instr_tokens: "TOKENS",
     instr_tk1: "2.4GHz (cyan) = +100 pts + velocidad",
     instr_tk2: "5GHz (amarillo) = +200 pts + salto",
-    instr_tk3: "CBRS (magenta) = +300 pts + destruye barriles",
+    instr_tk3: "CBRS = +300 pts + destruye barriles cercanos",
     instr_tk4: "LICENCIADO (dorado) = +500 pts + escudo",
     instr_continue: "PRESIONA ESPACIO PARA INICIAR EL JUEGO",
     boss_defeated: "¡JEFE DERROTADO! ¡Instala el backhaul! (E)",
@@ -217,7 +217,7 @@ const STRINGS = {
     instr_tokens: "TOKENS",
     instr_tk1: "2.4GHz (ciano) = +100 pts + velocidade",
     instr_tk2: "5GHz (amarelo) = +200 pts + pulo",
-    instr_tk3: "CBRS (magenta) = +300 pts + destr\u00F3i barris",
+    instr_tk3: "CBRS = +300 pts + destr\u00F3i barris pr\u00F3ximos",
     instr_tk4: "LICENCIADO (dourado) = +500 pts + escudo",
     instr_continue: "PRESSIONE ESPA\u00C7O PARA INICIAR O JOGO",
     boss_defeated: "CHEFE DERROTADO! Instale o backhaul! (E)",
@@ -897,7 +897,7 @@ const LEVELS = {
       { x: 300, y: 170, type: 'LICENSED' },
     ],
     barrelTypes: ['COMPETITOR', 'WEATHER'],
-    barrelSpawnRate: 180,
+    barrelSpawnRate: 240,
     villainPos: { x: 230, y: 82 },
     movingPlatforms: [{ x: 400, y: 280, w: 60, minY: 200, maxY: 370, speed: 1, dir: -1 }],
     hasGhost: false,
@@ -948,7 +948,7 @@ const LEVELS = {
       { x: 500, y: 210, type: 'CBRS' },
     ],
     barrelTypes: ['COMPETITOR', 'WEATHER', 'REGULATORY'],
-    barrelSpawnRate: 150,
+    barrelSpawnRate: 210,
     villainPos: { x: 210, y: 122 },
     movingPlatforms: [
       { x: 340, y: 400, w: 50, minY: 320, maxY: 470, speed: 0.8, dir: -1 },
@@ -983,7 +983,7 @@ const LEVELS = {
     backhaulSpot: { x: 380, y: 105 },
     tokenPositions: [],
     barrelTypes: ['WEATHER'],
-    barrelSpawnRate: 210,
+    barrelSpawnRate: 330,
     villainPos: { x: 350, y: 80 },
     movingPlatforms: [],
     hasGhost: false,
@@ -1732,9 +1732,9 @@ function update() {
           player.score += 300;
           addFloatingText(t.x, t.y - 10, '+300', '#FF00FF', 45);
           player.cbrsCount++;
-          // Destroy nearby competitor barrels
+          // Destroy nearby barrels
           game.barrels = game.barrels.filter(b => {
-            if (b.type === 'COMPETITOR' && Math.hypot(b.x - t.x, b.y - t.y) < 120) {
+            if (Math.hypot(b.x - t.x, b.y - t.y) < 120) {
               addParticles(b.x + 8, b.y + 8, '#FF4444', 12);
               player.score += 50;
               return false;
