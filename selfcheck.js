@@ -102,4 +102,24 @@ for (const l of [1, 2, 3]) {
   let err = ''; try { g.saveHighScore(); } catch (e) { err = e.message; }
   check('blocked storage', !err && g.game.state === 'TITLE', `state ${g.game.state} ${err}`);
 }
+
+// 5. Pausing stops the clocks; an abandoned initials screen returns to the title
+{
+  const g = boot(), G = g.game; g.start(1);
+  G.invincibleTimer = 100; G.state = 'PAUSED'; const before = G.levelTimer;
+  for (let i = 0; i < 600; i++) g.step();
+  check('pause stops the clocks', G.levelTimer === before && G.invincibleTimer === 100, `levelTimer +${G.levelTimer - before}, invincibility ${G.invincibleTimer}/100`);
+  g.player.score = 500; G.initials = ''; G.initialsIdle = 0; G.state = 'HIGH_SCORE_ENTRY';
+  for (let i = 0; i < 1900; i++) g.step();
+  check('abandoned initials screen', G.state === 'TITLE' && G.highScores[0]?.name === 'AAA', `state ${G.state}`);
+}
+
+// 6. CBRS clears every kind of barrel nearby, not the far ones
+{
+  const g = boot(), G = g.game, p = g.player; g.start(1); for (let i = 0; i < 30; i++) g.step();
+  const at = (type, x) => ({ type, x, y: p.y, vx: 0, vy: 0, dir: 1, speed: 0, rotation: 0, life: 99 });
+  G.barrels = [...['COMPETITOR', 'WEATHER', 'REGULATORY', 'STREAMING', 'BEAD'].map(t => at(t, p.x + 60)), at('COMPETITOR', p.x + 300)];
+  G.tokens = [{ x: p.x, y: p.y, type: 'CBRS', collected: false }]; g.step();
+  check('CBRS clears nearby barrels', G.barrels.length === 1, `${G.barrels.length} left of 6, 1 expected`);
+}
 process.exit(failed ? 1 : 0);
