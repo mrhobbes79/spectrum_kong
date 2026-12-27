@@ -29,6 +29,8 @@ const GAME_TOP = HUD_TOP, GAME_BOT = H - HUD_BOT;
 const GRAVITY = 0.4;
 const JUMP_VEL = -6.8; // ~54px: clears a barrel, never the 70px between floors
 const WALK_SPEED = 2.5;
+const BOOST_FRAMES = 300; // 5 seconds: 2.4 GHz = x1.5 speed, 5 GHz = jump a whole floor
+const BOOST_JUMP_VEL = -9;
 const CLIMB_SPEED = 2;
 const TERMINAL_VEL = 8;
 const PLAYER_W = 16, PLAYER_H = 24;
@@ -449,8 +451,8 @@ function drawPlayer(x, y, frame, facing, state) {
     ctx.fillRect(px+2, py+18, 5, frame%2===0 ? 6 : 4);
     ctx.fillRect(px+9, py+18, 5, frame%2===0 ? 4 : 6);
   }
-  // Boots
-  ctx.fillStyle = '#442200';
+  // Boots (lit while a 2.4 GHz / 5 GHz boost lasts)
+  ctx.fillStyle = player.speedTimer > 0 ? '#00FFFF' : (player.jumpTimer > 0 ? '#FFFF00' : '#442200');
   ctx.fillRect(px+1, py+22, 6, 2);
   ctx.fillRect(px+9, py+22, 6, 2);
   // Installing animation
@@ -960,6 +962,7 @@ const player = {
   hasLicensedSpectrum: false, spectrumTokens: [], installProgress: 0,
   frozen: false, frozenTimer: 0, licensedCount: 0, cbrsCount: 0,
   regulatoryHits: 0, dead: false, deadTimer: 0,
+  speedTimer: 0, jumpTimer: 0, jumpFromY: null, extraLife: false,
 };
 
 const game = {
@@ -1051,12 +1054,14 @@ function resetPlayer() {
   player.frozen = false; player.frozenTimer = 0;
   player.installProgress = 0;
   player.dead = false; player.deadTimer = 0;
+  player.speedTimer = 0; player.jumpTimer = 0; player.jumpFromY = null;
 }
 
 function startGame() {
   initAudio();
   player.lives = 3;
   player.score = 0;
+  player.extraLife = false;
   player.hasLicensedSpectrum = false;
   player.spectrumTokens = [];
   player.licensedCount = 0;
@@ -1288,6 +1293,10 @@ function update() {
 
   // ---- Player Movement ----
   player.vx = 0;
+  if (player.speedTimer > 0) player.speedTimer--;
+  if (player.jumpTimer > 0) player.jumpTimer--;
+  const walkSpeed = WALK_SPEED * (player.speedTimer > 0 ? 1.5 : 1);
+  const jumpVel = player.jumpTimer > 0 ? BOOST_JUMP_VEL : JUMP_VEL;
   const wasOnLadder = player.onLadder;
 
   // Check if on ladder
@@ -1313,16 +1322,18 @@ function update() {
     if (isLeft()) player.vx = -WALK_SPEED * 0.5;
     if (isRight()) player.vx = WALK_SPEED * 0.5;
     if (isJump() && !player.isJumping) {
-      player.vy = JUMP_VEL;
+      player.vy = jumpVel;
+      player.jumpFromY = player.y + PLAYER_H;
       player.onLadder = false;
       player.isJumping = true;
       playJump();
     }
   } else {
-    if (isLeft()) { player.vx = -WALK_SPEED; player.facing = 'left'; }
-    if (isRight()) { player.vx = WALK_SPEED; player.facing = 'right'; }
+    if (isLeft()) { player.vx = -walkSpeed; player.facing = 'left'; }
+    if (isRight()) { player.vx = walkSpeed; player.facing = 'right'; }
     if (isJump() && player.onGround && !player.isJumping) {
-      player.vy = JUMP_VEL;
+      player.vy = jumpVel;
+      player.jumpFromY = player.y + PLAYER_H;
       player.onGround = false;
       player.isJumping = true;
       playJump();
@@ -1357,7 +1368,7 @@ function update() {
       if (p.speed) player.y = p.y - PLAYER_H;
     }
   }
-  if (player.onGround) player.onLadder = false;
+  if (player.onGround) { player.onLadder = false; player.jumpFromY = null; }
 
   // ---- Install mechanic ----
   player.isInstalling = false;
@@ -1572,12 +1583,12 @@ function update() {
         case '2.4GHz':
           player.score += 100;
           addFloatingText(t.x, t.y - 10, '+100', '#00FFFF', 45);
-          // Speed boost for 5 seconds
-          game.invincibleTimer = Math.max(game.invincibleTimer, 60);
+          player.speedTimer = BOOST_FRAMES;
           break;
         case '5GHz':
           player.score += 200;
           addFloatingText(t.x, t.y - 10, '+200', '#FFFF00', 45);
+          player.jumpTimer = BOOST_FRAMES;
           break;
         case 'CBRS':
           player.score += 300;
@@ -1619,18 +1630,19 @@ function update() {
           break;
       }
 
-      // Extra life at 10000
-      if (player.score >= 10000 && (player.score - 100) < 10000) {
-        player.lives++;
-        addFloatingText(400, 200, '1UP!', '#00FF00', 90);
-      }
-
       // Easter egg: tower load at 5000
       if (player.score >= 5000 && !game.towerLoadShown) {
         game.towerLoadShown = true;
         addFloatingText(400, 150, S('tower_load'), '#FFFF00', 180);
       }
     }
+  }
+
+  // Extra life, once, at 10000
+  if (player.score >= 10000 && !player.extraLife) {
+    player.extraLife = true;
+    player.lives++;
+    addFloatingText(400, 200, '1UP!', '#00FF00', 90);
   }
 
   if (game.bossTokenTimer > 0 && --game.bossTokenTimer === 0) spawnBossToken();
@@ -1831,9 +1843,9 @@ function updateBarrels(lvl) {
     }
 
     // Jump over barrel bonus
-    if (!player.dead && player.vy < 0 &&
-        Math.abs(player.x + PLAYER_W/2 - b.x - 8) < 20 &&
-        player.y + PLAYER_H < b.y + 4 && player.y + PLAYER_H > b.y - 16) {
+    if (!player.dead && player.jumpFromY !== null &&
+        Math.abs(player.jumpFromY - b.y - 16) < 36 && // took off from the barrel's floor
+        Math.abs(player.x + PLAYER_W/2 - b.x - 8) < 20 && player.y + PLAYER_H < b.y + 4) {
       if (!b.jumped) {
         b.jumped = true;
         player.score += 50;
