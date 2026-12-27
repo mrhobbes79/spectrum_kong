@@ -27,7 +27,7 @@ const GAME_TOP = HUD_TOP, GAME_BOT = H - HUD_BOT;
 // [1] CONSTANTS & CONFIG
 // ============================================================
 const GRAVITY = 0.4;
-const JUMP_VEL = -9;
+const JUMP_VEL = -6.8; // ~54px: clears a barrel, never the 70px between floors
 const WALK_SPEED = 2.5;
 const CLIMB_SPEED = 2;
 const TERMINAL_VEL = 8;
@@ -717,7 +717,7 @@ const LEVELS = {
     ],
     barrelTypes: ['COMPETITOR'],
     barrelSpawnRate: 240,
-    villainPos: { x: 350, y: 120 },
+    villainPos: { x: 210, y: 132 },
     movingPlatforms: [],
     hasGhost: false,
     drawBg: drawRuralBg,
@@ -761,7 +761,7 @@ const LEVELS = {
     ],
     barrelTypes: ['COMPETITOR', 'WEATHER'],
     barrelSpawnRate: 180,
-    villainPos: { x: 360, y: 70 },
+    villainPos: { x: 230, y: 82 },
     movingPlatforms: [{ x: 400, y: 280, w: 60, minY: 200, maxY: 370, speed: 1, dir: -1 }],
     hasGhost: false,
     drawBg: drawFarmBg,
@@ -812,7 +812,7 @@ const LEVELS = {
     ],
     barrelTypes: ['COMPETITOR', 'WEATHER', 'REGULATORY'],
     barrelSpawnRate: 150,
-    villainPos: { x: 360, y: 110 },
+    villainPos: { x: 210, y: 122 },
     movingPlatforms: [
       { x: 340, y: 400, w: 50, minY: 320, maxY: 470, speed: 0.8, dir: -1 },
       { x: 550, y: 310, w: 50, minY: 240, maxY: 390, speed: 1, dir: 1 },
@@ -1068,6 +1068,7 @@ function loadLevel(num) {
   game.particles = [];
   game.floatingTexts = [];
   game.barrelTimer = 0;
+  game.weatherPauseTimer = 0;
   game.lightningTimer = 0;
   game.lightningFlash = 0;
   game.bossLicenseCollected = 0;
@@ -1086,7 +1087,7 @@ function loadLevel(num) {
   // Ghosts
   game.ghosts = [];
   if (lvl.hasGhost) {
-    game.ghosts.push({ x: 300, y: 440, vx: 1.5, frame: 0 });
+    game.ghosts.push({ x: 300, y: 458, vx: 1.5, frame: 0 });
   }
 
   // Projectiles & boss state
@@ -1141,7 +1142,7 @@ function spawnBarrel() {
   if (Math.random() < 0.05) type = 'BEAD';
 
   const vp = lvl.villainPos;
-  const dir = Math.random() > 0.5 ? 1 : -1;
+  const dir = 1; // the villain stands at the left end of the top floor
   const speedMult = 1 + (game.currentLevel - 1) * 0.15;
 
   let speed, barrel;
@@ -1155,7 +1156,8 @@ function spawnBarrel() {
       barrel = { ...baseBarrel, type, vx: 2.5 * dir * speedMult, vy: 0, speed: 2.5 * speedMult };
       break;
     case 'WEATHER':
-      barrel = { ...baseBarrel, type, vx: (1.5 + Math.random() * 2) * dir * speedMult, vy: 0, speed: 2.5 * speedMult, canClimbLadder: true };
+      speed = (1.5 + Math.random() * 2) * speedMult;
+      barrel = { ...baseBarrel, type, vx: speed * dir, vy: 0, speed, climbsLeft: 2 };
       break;
     case 'REGULATORY':
       barrel = { ...baseBarrel, type, vx: 1.0 * dir * speedMult, vy: 0, speed: 1.0 * speedMult };
@@ -1164,7 +1166,7 @@ function spawnBarrel() {
       barrel = { ...baseBarrel, type, vx: 5 * dir * speedMult, vy: 0, speed: 5 * speedMult };
       break;
     case 'BEAD':
-      barrel = { ...baseBarrel, type, vx: 1.5 * dir, vy: 0, speed: 1.5, angle: 0 };
+      barrel = { ...baseBarrel, type, vx: 1.5 * dir, vy: 0, speed: 1.5, angle: 0, life: 600 };
       break;
     default:
       barrel = { ...baseBarrel, type: 'COMPETITOR', vx: 2.5 * dir * speedMult, vy: 0, speed: 2.5 * speedMult };
@@ -1225,6 +1227,9 @@ function respawnOrGameOver() {
     stopMusic();
   } else {
     resetPlayer();
+    game.barrels = [];
+    game.barrelTimer = 0;
+    game.weatherPauseTimer = 0;
   }
 }
 
@@ -1267,12 +1272,15 @@ function update() {
 
   // Check if on ladder
   player.onLadder = false;
+  let ladder = null;
   for (const lad of lvl.ladders) {
     const pcx = player.x + PLAYER_W / 2;
+    const feet = player.y + PLAYER_H;
     if (pcx > lad.x - 2 && pcx < lad.x + 14 &&
-        player.y + PLAYER_H > lad.y && player.y + PLAYER_H <= lad.y + lad.h + 10) {
+        (feet > lad.y || (isDown() && feet === lad.y)) && player.y + PLAYER_H <= lad.y + lad.h + 10) {
       if (isUp() || isDown() || wasOnLadder) {
         player.onLadder = true;
+        ladder = lad;
         break;
       }
     }
@@ -1318,6 +1326,7 @@ function update() {
   player.onGround = false;
   const allPlatforms = [...lvl.platforms, ...game.movingPlatforms];
   for (const p of allPlatforms) {
+    if (ladder && isDown() && p.y === ladder.y) continue; // climbing down through this floor
     if (player.vy >= 0 &&
         player.x + PLAYER_W > p.x + 4 && player.x < p.x + p.w - 4 &&
         player.y + PLAYER_H >= p.y && player.y + PLAYER_H <= p.y + 12) {
@@ -1328,6 +1337,7 @@ function update() {
       if (p.speed) player.y = p.y - PLAYER_H;
     }
   }
+  if (player.onGround) player.onLadder = false;
 
   // ---- Install mechanic ----
   player.isInstalling = false;
@@ -1396,9 +1406,9 @@ function update() {
         }
       }
     }
-  } else {
-    player.installProgress = 0;
   }
+  // Jumping a barrel costs some progress, not all of it
+  if (!player.isInstalling) player.installProgress = Math.max(0, player.installProgress - 1/360);
 
   // ---- Shooting (X or F key) ----
   if (game.shootCooldown > 0) game.shootCooldown--;
@@ -1624,7 +1634,8 @@ function update() {
       // Check if player near weather barrels
       for (const b of game.barrels) {
         if (b.type === 'WEATHER') {
-          if (Math.hypot(player.x - b.x, player.y - b.y) < 60) {
+          // In the air you are not grounded: jumping dodges it
+          if ((player.onGround || player.onLadder) && Math.hypot(player.x - b.x, player.y - b.y) < 45) {
             killPlayer();
             break;
           }
@@ -1679,7 +1690,7 @@ function update() {
 }
 
 function updateBarrels(lvl) {
-  const platforms = [...lvl.platforms, ...game.movingPlatforms];
+  const platforms = lvl.platforms;
 
   for (let i = game.barrels.length - 1; i >= 0; i--) {
     const b = game.barrels[i];
@@ -1690,40 +1701,62 @@ function updateBarrels(lvl) {
       b.x += Math.cos(b.angle) * b.speed;
       b.y += Math.sin(b.angle) * b.speed;
       b.rotation += 0.05;
-      if (b.y > GAME_BOT + 20 || b.x < -20 || b.x > W + 20) { game.barrels.splice(i, 1); continue; }
+      if (--b.life <= 0 || b.y > GAME_BOT + 20 || b.x < -20 || b.x > W + 20) { game.barrels.splice(i, 1); continue; }
+    } else if (b.ladder) {
+      // On a ladder: roll down, or climb (weather)
+      b.y += b.climbing ? -2 : 3;
+      b.rotation += 0.1;
+      const feet = b.y + 16;
+      if (b.climbing ? feet <= b.ladder.y : feet >= b.ladder.y + b.ladder.h - 12) {
+        if (b.climbing) b.y = b.ladder.y - 16;
+        b.ladder = null;
+      }
     } else {
       // Apply gravity
       b.vy = (b.vy || 0) + GRAVITY;
       if (b.vy > TERMINAL_VEL) b.vy = TERMINAL_VEL;
+      const prevX = b.x;
       b.x += b.vx;
       b.y += b.vy;
       b.rotation += b.vx * 0.05;
 
       // Platform collision for barrel
-      for (const p of platforms) {
+      platforms.forEach((p, idx) => {
         if (b.vy >= 0 && b.x + 16 > p.x && b.x < p.x + p.w &&
             b.y + 16 >= p.y && b.y + 16 <= p.y + 12) {
           b.y = p.y - 16;
           b.vy = 0;
+          b.vx = b.dir * b.speed;
+          b.onPlatformIdx = idx;
           // Weather barrels bounce
-          if (b.type === 'WEATHER') b.vy = -(2 + Math.random() * 3);
+          if (b.type === 'WEATHER') b.vy = -(1.5 + Math.random() * 2);
         }
-      }
+      });
 
-      // Edge: reverse or fall
-      let onAnyPlatform = false;
-      for (const p of platforms) {
-        if (b.y + 16 >= p.y - 2 && b.y + 16 <= p.y + 12 && b.x + 16 > p.x && b.x < p.x + p.w) {
-          onAnyPlatform = true;
-        }
-      }
-
-      // Weather barrels can climb ladders
-      if (b.canClimbLadder && Math.random() < 0.01) {
-        for (const lad of lvl.ladders) {
-          if (Math.abs(b.x + 8 - lad.x - 6) < 16 && b.y + 16 > lad.y && b.y < lad.y + lad.h) {
-            b.vy = -3;
-            b.vx *= 0.5;
+      const floor = platforms[b.onPlatformIdx];
+      if (floor) {
+        if (b.x + 16 <= floor.x || b.x >= floor.x + floor.w) {
+          // Edge: drop straight down and reverse on the next floor (the ground is the exit)
+          if (b.onPlatformIdx === 0) { game.barrels.splice(i, 1); continue; }
+          b.dir *= -1;
+          b.vx = 0;
+          b.onPlatformIdx = -1;
+        } else {
+          for (const lad of lvl.ladders) {
+            const from = prevX - lad.x + 2, to = b.x - lad.x + 2;
+            if (from === 0 || from * to > 0) continue; // not crossing this ladder now
+            const down = lad.y === floor.y && Math.random() < 0.25;
+            const up = b.climbsLeft > 0 && lad.y !== platforms[platforms.length - 1].y && // never up into the backhaul spot
+              Math.abs(lad.y + lad.h - floor.y) <= 12 && Math.random() < 0.4;
+            if (!down && !up) continue;
+            if (up) b.climbsLeft--;
+            else b.dir *= -1;
+            b.ladder = lad;
+            b.climbing = up;
+            b.x = lad.x - 2;
+            b.vx = 0; b.vy = 0;
+            b.onPlatformIdx = -1;
+            break;
           }
         }
       }
