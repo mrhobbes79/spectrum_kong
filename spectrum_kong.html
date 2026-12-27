@@ -44,7 +44,7 @@ const STRINGS = {
     title: "SPECTRUM KONG", subtitle: "Climb towers. Install antennas. Survive the interference.",
     start: "PRESS SPACE TO START", score: "SCORE", level: "LEVEL", lives: "LIVES",
     highscore: "HIGH SCORE", game_over: "GAME OVER", stage_clear: "STAGE CLEAR!",
-    bonus: "BONUS", barrel_competitor: "AT&T FIBER!", barrel_weather: "STORM!",
+    bonus: "BONUS", barrel_competitor: "BIG TELCO FIBER!", barrel_weather: "STORM!",
     barrel_regulatory: "FCC FINE!", token_24ghz: "2.4 GHz FREE", token_5ghz: "5 GHz FREE",
     token_licensed: "LICENSED!", token_cbrs: "CBRS BAND", install_antenna: "INSTALL ANTENNA",
     install_backhaul: "INSTALL BACKHAUL", boss_warning: "INTERFERENCE STORM INCOMING!",
@@ -56,7 +56,7 @@ const STRINGS = {
     enter_initials: "ENTER YOUR INITIALS", new_highscore: "NEW HIGH SCORE!",
     press_e: "PRESS E TO INSTALL", paused: "PAUSED",
     license_suspended: "YOUR LICENSE IS SUSPENDED!", part96: "Part 96 Mode Unlocked!",
-    tower_load: "Your tower: 47 lbs. AT&T's: 4,200 lbs.",
+    tower_load: "Your tower: 47 lbs. Big Telco's: 4,200 lbs.",
     latency_msg: "LATENCY: 1ms", network_up: "NETWORK UP!",
     spectrum_unlicensed: "SPECTRUM: UNLICENSED", spectrum_licensed: "LICENSED SHIELD ACTIVE",
     bead_grant: "BEAD GRANT!", boss_name: "INTERFERENCE STORM",
@@ -123,7 +123,7 @@ const STRINGS = {
     enter_initials: "INGRESA TUS INICIALES", new_highscore: "\u00A1NUEVO RECORD!",
     press_e: "PRESIONA E PARA INSTALAR", paused: "PAUSA",
     license_suspended: "\u00A1TU LICENCIA EST\u00C1 SUSPENDIDA!", part96: "\u00A1Modo Part 96 Activo!",
-    tower_load: "Tu torre: 47 lbs. AT&T: 4,200 lbs.",
+    tower_load: "Tu torre: 47 lbs. La Gran Telco: 4,200 lbs.",
     latency_msg: "LATENCIA: 1ms", network_up: "\u00A1RED ACTIVA!",
     spectrum_unlicensed: "ESPECTRO: SIN LICENCIA", spectrum_licensed: "ESCUDO LICENCIADO ACTIVO",
     bead_grant: "\u00A1BECA BEAD!", boss_name: "TORMENTA DE INTERFERENCIA",
@@ -178,7 +178,7 @@ const STRINGS = {
     title: "SPECTRUM KONG", subtitle: "Suba torres. Instale antenas. Sobreviva \u00E0 interfer\u00EAncia.",
     start: "PRESSIONE ESPA\u00C7O PARA INICIAR", score: "PONTOS", level: "N\u00CDVEL", lives: "VIDAS",
     highscore: "RECORDE", game_over: "FIM DE JOGO", stage_clear: "FASE CONCLU\u00CDDA!",
-    bonus: "B\u00D4NUS", barrel_competitor: "CLARO FIBRA!", barrel_weather: "TEMPESTADE!",
+    bonus: "B\u00D4NUS", barrel_competitor: "ESCURO FIBRA!", barrel_weather: "TEMPESTADE!",
     barrel_regulatory: "MULTA ANATEL!", token_24ghz: "2.4 GHz LIVRE", token_5ghz: "5 GHz LIVRE",
     token_licensed: "LICENCIADO!", token_cbrs: "BANDA CBRS", install_antenna: "INSTALAR ANTENA",
     install_backhaul: "INSTALAR BACKHAUL", boss_warning: "TEMPESTADE DE INTERFER\u00CANCIA!",
@@ -190,7 +190,7 @@ const STRINGS = {
     enter_initials: "INSIRA SUAS INICIAIS", new_highscore: "NOVO RECORDE!",
     press_e: "PRESSIONE E PARA INSTALAR", paused: "PAUSADO",
     license_suspended: "SUA LICEN\u00C7A FOI SUSPENSA!", part96: "Modo Part 96 Ativado!",
-    tower_load: "Sua torre: 47 lbs. AT&T: 4,200 lbs.",
+    tower_load: "Sua torre: 47 lbs. A Grande Telco: 4,200 lbs.",
     latency_msg: "LAT\u00CANCIA: 1ms", network_up: "REDE ATIVA!",
     spectrum_unlicensed: "ESPECTRO: SEM LICEN\u00C7A", spectrum_licensed: "ESCUDO LICENCIADO ATIVO",
     bead_grant: "BOLSA BEAD!", boss_name: "TEMPESTADE DE INTERFER\u00CANCIA",
@@ -630,14 +630,14 @@ function drawNetflixBarrel(x, y, rotation) {
   ctx.save();
   ctx.translate(x + 8, y + 8);
   ctx.rotate(rotation);
-  ctx.fillStyle = '#B20710';
+  ctx.fillStyle = '#B34700';
   ctx.fillRect(-8, -8, 16, 16);
-  ctx.fillStyle = '#E50914';
+  ctx.fillStyle = '#FF9900';
   ctx.fillRect(-6, -6, 12, 12);
-  ctx.fillStyle = '#FFF';
+  ctx.fillStyle = '#000';
   ctx.font = 'bold 6px monospace';
   ctx.textAlign = 'center';
-  ctx.fillText('N', 0, 3);
+  ctx.fillText('4K', 0, 3);
   ctx.restore();
 }
 
