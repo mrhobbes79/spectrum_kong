@@ -46,7 +46,7 @@ const STRINGS = {
     start: "PRESS SPACE TO START", score: "SCORE", level: "LEVEL", lives: "LIVES",
     highscore: "HIGH SCORE", game_over: "GAME OVER", stage_clear: "STAGE CLEAR!",
     bonus: "BONUS", barrel_competitor: "BIG TELCO FIBER!", barrel_weather: "STORM!",
-    barrel_regulatory: "FCC FINE!", token_24ghz: "2.4 GHz FREE", token_5ghz: "5 GHz FREE",
+    barrel_regulatory: "FZZ FINE!", token_24ghz: "2.4 GHz FREE", token_5ghz: "5 GHz FREE",
     token_licensed: "LICENSED!", token_cbrs: "CBRS BAND", install_antenna: "INSTALL ANTENNA",
     install_backhaul: "INSTALL BACKHAUL", boss_warning: "INTERFERENCE STORM INCOMING!",
     boss_instruction: "SWITCH TO LICENSED SPECTRUM!", level1_name: "RURAL WATER TOWER",
@@ -107,6 +107,7 @@ const STRINGS = {
     press_enter: "PRESS ENTER TO CONFIRM",
     high_scores: "HIGH SCORES",
     antennas: "ANTENNAS",
+    site_survey: "SITE SURVEY",
   },
   ES: {
     title: "SPECTRUM KONG", subtitle: "Sube torres. Instala antenas. Sobrevive la interferencia.",
@@ -174,13 +175,14 @@ const STRINGS = {
     press_enter: "PRESIONA ENTER PARA CONFIRMAR",
     high_scores: "MEJORES PUNTAJES",
     antennas: "ANTENAS",
+    site_survey: "ESTUDIO DE SITIO",
   },
   PT: {
     title: "SPECTRUM KONG", subtitle: "Suba torres. Instale antenas. Sobreviva \u00E0 interfer\u00EAncia.",
     start: "PRESSIONE ESPA\u00C7O PARA INICIAR", score: "PONTOS", level: "N\u00CDVEL", lives: "VIDAS",
     highscore: "RECORDE", game_over: "FIM DE JOGO", stage_clear: "FASE CONCLU\u00CDDA!",
     bonus: "B\u00D4NUS", barrel_competitor: "ESCURO FIBRA!", barrel_weather: "TEMPESTADE!",
-    barrel_regulatory: "MULTA ANATEL!", token_24ghz: "2.4 GHz LIVRE", token_5ghz: "5 GHz LIVRE",
+    barrel_regulatory: "MULTA ANATOL!", token_24ghz: "2.4 GHz LIVRE", token_5ghz: "5 GHz LIVRE",
     token_licensed: "LICENCIADO!", token_cbrs: "BANDA CBRS", install_antenna: "INSTALAR ANTENA",
     install_backhaul: "INSTALAR BACKHAUL", boss_warning: "TEMPESTADE DE INTERFER\u00CANCIA!",
     boss_instruction: "MUDE PARA ESPECTRO LICENCIADO!", level1_name: "TORRE DE \u00C1GUA RURAL",
@@ -241,6 +243,7 @@ const STRINGS = {
     press_enter: "PRESSIONE ENTER PARA CONFIRMAR",
     high_scores: "MELHORES PONTUAÇÕES",
     antennas: "ANTENAS",
+    site_survey: "VISTORIA DO LOCAL",
   }
 };
 
@@ -445,8 +448,8 @@ document.addEventListener('keydown', e => {
   if (game.state === 'TITLE' || game.state === 'LANGUAGE_SELECT') {
     easterInput += e.key.toUpperCase();
     if (easterInput.length > 10) easterInput = easterInput.slice(-10);
-    if (easterInput.endsWith('WISPA')) { game.rainbowMode = true; addFloatingText(400, 300, 'RAINBOW MODE!', '#FF00FF', 120); }
-    if (easterInput.endsWith('MIMOSA')) { game.invincibleTimer = 1800; addFloatingText(400, 300, 'INVINCIBLE 30s!', '#FFD700', 120); }
+    if (easterInput.endsWith('WISPA')) { game.rainbowMode = true; }
+    if (easterInput.endsWith('MIMOSA')) { game.invincibleTimer = 1800; }
   }
   const confirm = e.code === 'Space';
   if (game.state === 'LANGUAGE_SELECT' || game.state === 'TITLE') {
@@ -629,7 +632,7 @@ function drawRegulatoryBarrel(x, y, rotation) {
   ctx.restore();
 }
 
-function drawNetflixBarrel(x, y, rotation) {
+function drawStreamingBarrel(x, y, rotation) {
   ctx.save();
   ctx.translate(x + 8, y + 8);
   ctx.rotate(rotation);
@@ -1288,8 +1291,8 @@ function spawnBarrel() {
   const types = lvl.barrelTypes;
   let type = types[Math.floor(Math.random() * types.length)];
 
-  // Special barrels: Netflix (rare)
-  if (Math.random() < 0.08) type = 'NETFLIX';
+  // Special barrels: streaming (rare)
+  if (Math.random() < 0.08) type = 'STREAMING';
   // BEAD grant (rare)
   if (Math.random() < 0.05) type = 'BEAD';
 
@@ -1314,7 +1317,7 @@ function spawnBarrel() {
     case 'REGULATORY':
       barrel = { ...baseBarrel, type, vx: 1.0 * dir * speedMult, vy: 0, speed: 1.0 * speedMult };
       break;
-    case 'NETFLIX':
+    case 'STREAMING':
       barrel = { ...baseBarrel, type, vx: 5 * dir * speedMult, vy: 0, speed: 5 * speedMult };
       break;
     case 'BEAD':
@@ -1697,7 +1700,7 @@ function update() {
         if (!spot.found && Math.abs(player.x + PLAYER_W/2 - spot.x) < 20 && Math.abs(player.y + PLAYER_H - spot.y) < 10) {
           spot.found = true;
           player.score += 500;
-          addFloatingText(spot.x, spot.y - 30, 'SITE SURVEY +500', '#00FFFF', 90);
+          addFloatingText(spot.x, spot.y - 30, S('site_survey') + ' +500', '#00FFFF', 90);
           game.siteSurveyTimer = 0;
         }
       }
@@ -2319,7 +2322,7 @@ function renderGame() {
       case 'COMPETITOR': drawCompetitorBarrel(b.x, b.y, b.rotation); break;
       case 'WEATHER': drawWeatherBarrel(b.x, b.y, b.rotation); break;
       case 'REGULATORY': drawRegulatoryBarrel(b.x, b.y, b.rotation); break;
-      case 'NETFLIX': drawNetflixBarrel(b.x, b.y, b.rotation); break;
+      case 'STREAMING': drawStreamingBarrel(b.x, b.y, b.rotation); break;
       case 'BEAD': drawBeadBarrel(b.x, b.y, b.rotation); break;
     }
   }
