@@ -95,6 +95,8 @@ const STRINGS = {
     pause_hint: "UP / DOWN + SPACE",
     victory: "YOU WIN!",
     victory_sub: "THE INTERFERENCE KING IS DOWN. NETWORK UP!",
+    copied: "COPIED!",
+    copy_failed: "COULD NOT COPY",
   },
   ES: {
     title: "SPECTRUM KONG", subtitle: "Sube torres. Instala antenas. Sobrevive la interferencia.",
@@ -151,6 +153,8 @@ const STRINGS = {
     pause_hint: "ARRIBA / ABAJO + ESPACIO",
     victory: "¡VICTORIA!",
     victory_sub: "CAYÓ EL REY DE LA INTERFERENCIA. ¡RED ACTIVA!",
+    copied: "¡COPIADO!",
+    copy_failed: "NO SE PUDO COPIAR",
   },
   PT: {
     title: "SPECTRUM KONG", subtitle: "Suba torres. Instale antenas. Sobreviva \u00E0 interfer\u00EAncia.",
@@ -207,6 +211,8 @@ const STRINGS = {
     pause_hint: "CIMA / BAIXO + ESPAÇO",
     victory: "VITÓRIA!",
     victory_sub: "O REI DA INTERFERÊNCIA CAIU. REDE ATIVA!",
+    copied: "COPIADO!",
+    copy_failed: "NÃO FOI POSSÍVEL COPIAR",
   }
 };
 
@@ -1069,21 +1075,25 @@ const game = {
 };
 
 function loadHighScores() {
-  try { game.highScores = JSON.parse(localStorage.getItem('spectrumKongScores')) || []; }
-  catch(e) { game.highScores = []; }
+  try {
+    game.highScores = JSON.parse(localStorage.getItem('spectrumKongScores'))
+      .filter(hs => hs && typeof hs.name === 'string' && Number.isFinite(hs.score))
+      .sort((a, b) => b.score - a.score).slice(0, 5);
+  } catch(e) { game.highScores = []; } // missing, blocked or not a list
 }
 
 function saveHighScore() {
   game.highScores.push({ name: game.initials, score: player.score });
   game.highScores.sort((a, b) => b.score - a.score);
   game.highScores = game.highScores.slice(0, 5);
-  localStorage.setItem('spectrumKongScores', JSON.stringify(game.highScores));
+  try { localStorage.setItem('spectrumKongScores', JSON.stringify(game.highScores)); }
+  catch(e) {} // storage blocked or full: the table lives until the page closes
   game.state = 'TITLE';
 }
 
 function checkHighScore() {
   const lowest = game.highScores.length < 5 ? 0 : game.highScores[4].score;
-  if (player.score > lowest || game.highScores.length < 5) {
+  if (player.score > lowest) {
     game.state = 'HIGH_SCORE_ENTRY';
     game.initials = '';
   } else {
@@ -2580,8 +2590,9 @@ function renderGameOver() {
 
     canvas.onclick = () => {
       const shareText = S('share').replace('%SCORE%', player.score);
-      navigator.clipboard?.writeText(shareText);
-      addFloatingText(W/2, 420, 'COPIED!', '#00FF00', 60);
+      const done = ok => addFloatingText(W/2, 420, S(ok ? 'copied' : 'copy_failed'), ok ? '#00FF00' : '#FF4444', 60);
+      if (!navigator.clipboard) done(false);
+      else navigator.clipboard.writeText(shareText).then(() => done(true), () => done(false));
     };
   }
 
