@@ -61,7 +61,9 @@ Todo con estética 8-bit, colores fuertes y audio chiptune.
 
 ## 🌎 Pensado para ferias y páginas de ISP
 
-Spectrum Kong es ideal para:
+Para alojarlo, ponerle tu marca o mostrarlo como ISP u organizador de eventos, pide permiso primero a través de https://github.com/mrhobbes79 (ver [LICENSE.md](LICENSE.md)).
+
+Con ese permiso, Spectrum Kong es ideal para:
 
 - **Stands de ferias WISP** (WISPA, WISPMX, ABRINT, eventos regionales).
 - **Landing pages de ISP** que quieren algo divertido y temático.
@@ -107,6 +109,8 @@ La versión actual es totalmente jugable. El objetivo de la v2.0 es convertir Sp
 
 ### Branding para ISPs y asociaciones
 
+Planeado, aún no existe. Usar tu marca requiere permiso por escrito.
+
 - [ ] Configuración `ISP_CONFIG`:
   - Nombre y colores del ISP.
   - Logo opcional.
@@ -133,13 +137,19 @@ Spectrum Kong fue creado con cariño para:
 - [WISPMX](https://wisp.mx)  
 - [ABRINT](https://abrint.com.br)  
 
-Si eres un WISP o una asociación y quieres usar Spectrum Kong en tu sitio o en eventos, o quieres una versión con tu branding, abre un issue o contacta a los maintainers.
+Si eres un WISP o una asociación y quieres alojar Spectrum Kong en tu sitio, mostrarlo en eventos o tener una versión con tu marca, pide permiso a través de https://github.com/mrhobbes79.
 
 ---
 
 ## 📄 Licencia
 
-MIT — puedes jugarlo, compartirlo, hostearlo en tu web, y personalizarlo (con créditos) para tus eventos.
+[PolyForm Strict 1.0.0](LICENSE.md). Copyright 2026 Mesquite Tech S.A. de C.V. (Rigel Open Labs).
+
+- Gratis para jugar con fines no comerciales.
+- Sin permiso por escrito no se puede redistribuir el juego, crear versiones modificadas ni darle uso comercial.
+- Si eres un ISP u organizas eventos y quieres alojar el juego, ponerle tu marca o mostrarlo, pide permiso a través de https://github.com/mrhobbes79.
+
+Aplica a partir de esta versión: las copias publicadas antes bajo MIT conservan sus términos. Esto es un resumen; el texto que vale es el de [LICENSE.md](LICENSE.md).
 
 ---
 
