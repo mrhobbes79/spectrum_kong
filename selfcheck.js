@@ -3,20 +3,21 @@
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const FILE = process.argv[2] || path.join(__dirname, 'spectrum_kong.html');
 const SRC = fs.readFileSync(FILE, 'utf8').match(/<script>([\s\S]*)<\/script>/)[1] +
-  '\n;globalThis.G = { LEVELS, game, player, keys, update, startGame, loadLevel, saveHighScore };';
+  '\n;globalThis.G = { LEVELS, game, player, keys, update, startGame, loadLevel, saveHighScore, render, setLang, STRINGS, BIG, SMALL, MARKS, crt: () => crt };';
 
-function boot(blockStorage) {
+function boot(blockStorage, saved = {}) {
   const any = () => new Proxy(function () {}, { get: (t, k) => k === Symbol.toPrimitive ? () => 0 : k in t ? t[k] : any(), set: () => true, apply: () => any(), construct: () => any() });
-  const storage = () => { if (blockStorage) throw new Error('SecurityError'); return null; };
+  const storage = () => { if (blockStorage) throw new Error('SecurityError'); };
   const listeners = {}, on = (t, f) => { listeners[t] = f; };
   const box = {
-    console, setTimeout: () => 0, clearTimeout() {}, requestAnimationFrame() {}, navigator: {},
-    window: { AudioContext: function () { return { currentTime: 0, sampleRate: 1, createOscillator: any, createGain: any, createBuffer: () => ({ getChannelData: () => [] }), createBufferSource: any, createBiquadFilter: any }; }, addEventListener: on },
-    document: { getElementById: any, addEventListener: on, documentElement: {} },
-    localStorage: { getItem: storage, setItem: storage },
+    console, setTimeout: () => 0, clearTimeout() {}, requestAnimationFrame() {}, navigator: {}, ImageData: function () {},
+    window: { AudioContext: function () { return { currentTime: 0, sampleRate: 1, createOscillator: any, createGain: any, createBuffer: () => ({ getChannelData: () => [] }), createBufferSource: any, createBiquadFilter: any }; }, addEventListener: on, innerWidth: 800, innerHeight: 600, matchMedia: () => ({ matches: true }) },
+    document: { getElementById: any, createElement: any, addEventListener: on, documentElement: {} },
+    localStorage: { getItem: k => { storage(); return saved[k] ?? null; }, setItem: (k, v) => { storage(); saved[k] = v; } },
   };
   vm.runInNewContext(SRC, box);
   const g = box.G;
+  g.page = box; g.press = (code, key = '') => listeners.keydown({ code, key, preventDefault() {} });
   g.start = l => { g.startGame(); g.game.currentLevel = l; g.loadLevel(l); };
   g.step = (...held) => { for (const k in g.keys) g.keys[k] = false; held.forEach(k => { g.keys[k] = true; }); g.update(); };
   // Run a frame with the player out of the way
@@ -109,7 +110,7 @@ for (const l of [1, 2, 3]) {
   G.invincibleTimer = 100; G.state = 'PAUSED'; const before = G.levelTimer;
   for (let i = 0; i < 600; i++) g.step();
   check('pause stops the clocks', G.levelTimer === before && G.invincibleTimer === 100, `levelTimer +${G.levelTimer - before}, invincibility ${G.invincibleTimer}/100`);
-  g.player.score = 500; G.initials = ''; G.initialsIdle = 0; G.state = 'HIGH_SCORE_ENTRY';
+  g.player.score = 500; G.initials = ''; G.state = 'HIGH_SCORE_ENTRY';
   for (let i = 0; i < 1900; i++) g.step();
   check('abandoned initials screen', G.state === 'TITLE' && G.highScores[0]?.name === 'AAA', `state ${G.state}`);
 }
@@ -121,5 +122,100 @@ for (const l of [1, 2, 3]) {
   G.barrels = [...['COMPETITOR', 'WEATHER', 'REGULATORY', 'STREAMING', 'BEAD'].map(t => at(t, p.x + 60)), at('COMPETITOR', p.x + 300)];
   G.tokens = [{ x: p.x, y: p.y, type: 'CBRS', collected: false }]; g.step();
   check('CBRS clears nearby barrels', G.barrels.length === 1, `${G.barrels.length} left of 6, 1 expected`);
+}
+
+// 7. Texts, by drawing every screen in every language: inside the screen and their panel, not touching, every sign in the font
+{
+  const g = boot(), G = g.game, p = g.player, page = g.page, bad = new Set(); let where = '', texts, panels, drawn = 0;
+  const complain = m => bad.add(`${where}: ${m}`);
+  const missing = (s, big) => { for (const ch of s.toUpperCase().normalize('NFD')) if (ch !== ' ' && !g.MARKS[ch] && !(big ? g.BIG : g.SMALL)[ch]) complain(`no sign for "${ch}" in "${s}"`); };
+  const panel = page.panel, tab = page.tab;
+  page.panel = (x, y, w, h, c) => { panels.push([x + 5, y + 5, x + w - 5, y + h - 5]); panel(x, y, w, h, c); };
+  page.tab = (x, y, w, h, ...rest) => { panels.push([x + 2, y + 1, x + w - 2, y + h - 1]); tab(x, y, w, h, ...rest); };
+  page.text = (s, x, y, c, { big = false, align = 'left' } = {}) => {
+    const w = page.layout(s, big).w, left = Math.round(align === 'center' ? x - w / 2 : align === 'right' ? x - w : x); y = Math.round(y);
+    const [x0, y0, x1, y1] = panels.findLast(b => x >= b[0] && x < b[2] && y >= b[1] && y < b[3]) || [0, 0, 400, 300];
+    if (left < x0 || left + w > x1 || y < y0 || y + 7 > y1) complain(`"${s}" leaves its box`);
+    missing(s, big); drawn++;
+    const b = page.bmp(w + 2, 15), dots = []; page.str(b, s, 0, 4, 'W', big); b.d.forEach((v, i) => { if (v) dots.push([left + i % b.w, y - 4 + Math.floor(i / b.w)]); });
+    if (dots.some(d => d[1] < 0)) complain(`"${s}" is cut at the top`);
+    for (const t of texts) if (!(t.s.startsWith(s) && t.left === left && t.y === y) && dots.some(([i, j]) => t.on.has(j * 400 + i) || t.on.has((j - 1) * 400 + i) || t.on.has((j + 1) * 400 + i))) complain(`"${s}" touches "${t.s}"`);
+    texts.push({ s, left, y, on: new Set(dots.map(([i, j]) => j * 400 + i)) }); return w;
+  };
+  const notice = page.drawNotice; // a notice covers the texts of its band, and that band is never where the game is played
+  page.drawNotice = top => {
+    if (G.floatingTexts.some(f => page.layout(f.text, true).w > 60)) texts = texts.filter(t => t.y < top - 8 || t.y > top + 12);
+    if (G.state === 'PLAYING' && top !== (G.currentLevel === 4 ? 20 : 288)) complain(`notice over the game, at ${top}`);
+    return notice(top);
+  };
+  const draw = (name, state, set = {}) => { where = `${lang} ${name}`; texts = []; panels = []; Object.assign(G, { state, ...set }); g.render(); };
+  const LEVELS = g.LEVELS; let lang; for (lang of ['EN', 'ES', 'PT']) {
+    g.setLang(lang); g.start(1); G.highScores = []; p.score = 999999; const T = k => g.STRINGS[lang][k];
+    for (const s of Object.values(g.STRINGS[lang])) if (s !== T('share')) { where = lang; missing(s, false); }
+    draw('language', 'LANGUAGE_SELECT'); draw('title', 'TITLE');
+    draw('short help', 'INSTRUCTIONS', { helpFromPause: false, helpShort: true }); draw('help', 'INSTRUCTIONS', { helpShort: false }); draw('help from pause', 'INSTRUCTIONS', { helpFromPause: true });
+    draw('game over', 'GAME_OVER', { gameOverTimer: 200 }); draw('victory', 'VICTORY', { gameOverTimer: 200 }); draw('initials', 'HIGH_SCORE_ENTRY', { initials: 'A' });
+    for (const l of [1, 2, 3, 4]) {
+      g.start(l); p.score = 999999; p.lives = 3 + l;
+      draw(`level ${l}`, 'PLAYING'); draw(`level ${l}, other credits`, 'PLAYING', { levelTimer: 480 }); draw('pause', 'PAUSED'); draw('clear', 'LEVEL_CLEAR', { levelClearTimer: 200, timeBonus: 99999 });
+      p.x = G.antennaStates[0]?.x ?? 0; p.y = (G.antennaStates[0]?.y ?? 0) - 24; p.onGround = true; draw('hold E', 'PLAYING');
+      const said = k => texts.some(t => t.s === k), all = G.antennaStates.length;
+      if (l < 4) for (let left = all; left >= 0; left--) {
+        G.antennaStates.forEach((a, i) => { a.installed = i >= left; }); p.x = LEVELS[l].backhaulSpot.x + 6; p.y = LEVELS[l].platforms.at(-1).y - 24; draw(`backhaul, ${left} left`, 'PLAYING');
+        if (!said(left > 1 ? T('antennas_left').replace('%N%', left) : left ? T('antenna_left') : T('press_e'))) complain('the backhaul does not say what is missing');
+      } else for (const n of [0, 1, 2]) { G.bossLicenseCollected = n; draw(`boss, ${n} shields`, 'PLAYING'); if (!said(`${T('boss_instruction')} ${n}/3`)) complain('no shield counter'); }
+    }
+    p.hasLicensedSpectrum = true; draw('boss, licensed', 'PLAYING'); G.bossDefeated = true; draw('boss down', 'PLAYING');
+    for (const l of [1, 4]) { g.start(l); for (const s of [ 'instr_shoot', 'network_up', 'latency_msg', 'part96', 'spectrum_licensed', 'tower_load', 'license_suspended', 'barrel_regulatory', 'copied', 'copy_failed'].map(T).concat(T('site_survey') + ' +500', T('boss_instruction') + ' 2/3'))
+      draw('notice', 'PLAYING', { floatingTexts: [{ x: 400, y: 300, text: s, color: '#FFF', life: 40, maxLife: 80 }] }); }
+    draw('copied', 'GAME_OVER', { gameOverTimer: 200, floatingTexts: [{ x: 400, y: 400, text: T('copy_failed'), color: '#FFF', life: 40, maxLife: 60 }] }); G.floatingTexts = [];
+  }
+  check('texts fit, EN ES PT', drawn > 1000 && !bad.size, `${drawn} texts drawn, ${bad.size} problems${[...bad].map(m => '\n       ' + m).join('')}`);
+}
+
+// 8. CRT: on by default, switched from the title and from the pause menu, saved
+{
+  const saved = {}, now = () => boot(false, saved).crt(), first = now();
+  let g = boot(false, saved); g.game.state = 'TITLE'; g.press('KeyC'); const title = !g.crt() && !now();
+  g = boot(false, saved); g.start(1); g.press('KeyP'); g.press('ArrowDown'); g.press('ArrowDown'); g.press('Space'); const pause = g.crt() && now();
+  const blocked = boot(true); blocked.game.state = 'TITLE'; blocked.press('KeyC');
+  check('CRT setting is saved', first && title && pause && !blocked.crt(), `default ${first}, off from title ${title}, on from pause ${pause}, works with blocked storage ${!blocked.crt()}`);
+}
+
+// 9. Abandoned screens go back to the title and keep a good score; a key starts the count again
+{
+  const out = [];
+  for (const [state, limit, saves] of [['GAME_OVER', 1800, 1], ['VICTORY', 1800, 1], ['LEVEL_CLEAR', 1800, 1], ['HIGH_SCORE_ENTRY', 1800, 1], ['PAUSED', 7200, 0], ['INSTRUCTIONS', 7200, 0]]) {
+    const g = boot(), G = g.game, wait = n => { for (let i = 0; i < n; i++) g.update(); }; g.start(1); g.player.score = 500; G.state = state;
+    wait(limit - 10); g.press('KeyQ'); wait(limit - 10); const kept = G.state === state; wait(20);
+    if (!kept || G.state !== 'TITLE' || G.highScores.length !== saves) out.push(`${state}: stayed ${kept}, then ${G.state}, scores ${G.highScores.length}`);
+  }
+  const g = boot(); g.start(1); for (let i = 0; i < 9000; i++) { g.player.lives = 3; g.game.invincibleTimer = 99; g.update(); }
+  if (g.game.state !== 'PLAYING') out.push('left a game in play');
+  check('abandoned screens', !out.length, out.join('; ') || '30 s, 2 min in pause and help');
+}
+
+// 10. Short help only before the first game; the full one on H
+{
+  const saved = {}, title = () => { const g = boot(false, saved); g.game.state = 'TITLE'; return g; };
+  let g = title(); g.press('Space'); const short = g.game.state === 'INSTRUCTIONS' && g.game.helpShort; g.press('Space'); const plays = g.game.state === 'PLAYING';
+  g = title(); g.press('Space'); const direct = g.game.state === 'PLAYING';
+  g = title(); g.press('KeyH'); const full = g.game.state === 'INSTRUCTIONS' && !g.game.helpShort;
+  // A booth: the screen left alone goes back to the title, and the next visitor gets the short help again, once
+  let booth = true;
+  for (const state of ['GAME_OVER', 'VICTORY', 'LEVEL_CLEAR', 'HIGH_SCORE_ENTRY', 'PAUSED', 'INSTRUCTIONS']) {
+    g = title(); g.press('Space'); g.game.state = state; for (let i = 0; i < 7300 && g.game.state !== 'TITLE'; i++) g.update();
+    g.press('Space'); booth &&= g.game.state === 'INSTRUCTIONS' && g.game.helpShort; g.press('Space'); g.game.state = 'TITLE'; g.press('Space'); booth &&= g.game.state === 'PLAYING';
+  }
+  check('first help', short && plays && direct && full && booth, `short first ${short}, then plays ${plays}, next time direct ${direct}, full on H ${full}, again after an abandoned screen ${booth}`);
+}
+
+// 11. Secret codes: typed on the title without setting off its keys (C is the CRT, H the help)
+{
+  const type = (g, word) => { for (const ch of word) g.press('Key' + ch, ch.toLowerCase()); }, on = (state, word) => { const g = boot(); g.game.state = state; type(g, word); return g; };
+  const quiet = (g, state) => g.game.state === state && g.crt();
+  const codes = ['TITLE', 'LANGUAGE_SELECT'].every(s => { const m = on(s, 'XXMICHELADA'), w = on(s, 'WISPA'); return quiet(m, s) && m.game.invincibleTimer === 1800 && quiet(w, s) && w.game.rainbowMode; });
+  const keys = !on('TITLE', 'C').crt() && on('TITLE', 'H').game.state === 'INSTRUCTIONS' && on('TITLE', 'MICHELADAH').game.state === 'INSTRUCTIONS' && !on('TITLE', 'MICHELADAC').crt();
+  check('secret codes', codes && keys, `both work with no side effects ${codes}, C and H still work ${keys}`);
 }
 process.exit(failed ? 1 : 0);

@@ -2,7 +2,7 @@
 
 **Spectrum Kong** es un retro arcade climber creado para la comunidad WISP (Wireless Internet Service Providers).
 
-Juegas como un técnico WISP escalando torres de telecom, esquivando barriles de competidores, tormentas de clima y multas regulatorias, mientras recolectas tokens de espectro e instalas antenas para derrotar al **Interference King**.
+Juegas como un técnico WISP escalando torres de telecom, esquivando carretes de fibra de la competencia, tormentas de clima y multas regulatorias, mientras recolectas tokens de espectro e instalas antenas para derrotar al **Interference King**.
 
 - 🎮 **3 niveles + boss fight** con mecánicas únicas
 - 🌐 **3 idiomas**: English, Español, Português
@@ -25,16 +25,17 @@ Juegas como un técnico WISP escalando torres de telecom, esquivando barriles de
 - **E** — Instalar antenas y backhaul
 - **X** — Disparar ondas de radio (boss fight, con espectro licenciado)
 - **ESC / P** — Pausa
+- **C** — Pantalla CRT sí/no (en el título; también en la pausa)
 
 ---
 
 ## 🧱 Niveles
 
 1. 🏗️ **Rural Water Tower**  
-   Esquiva barriles de competidores mientras subes la torre.
+   Esquiva los carretes de fibra de la competencia mientras subes la torre.
 
 2. 🌾 **Grain Elevator**  
-   El clima entra en juego: barriles que “suben” por las estructuras.
+   El clima entra en juego: carretes que “suben” por las estructuras.
 
 3. 🏙️ **Rooftop POP**  
    Mezcla de todos los tipos de hazards, más “fantasmas de espectro”.
@@ -50,7 +51,7 @@ Cada nivel introduce mecánicas nuevas sin perder el feeling clásico de arcade.
 
 Spectrum Kong está lleno de guiños al mundo WISP:
 
-- Competidores que lanzan “barriles” de interferencia.
+- Competidores que lanzan carretes de fibra.
 - Tokens de espectro que representan licencias y bandas limpias.
 - Instalación de antenas y backhaul en puntos clave.
 - Boss final con ataques de interferencia aleatoria.
@@ -90,7 +91,7 @@ La versión actual es totalmente jugable. El objetivo de la v2.0 es convertir Sp
 
 ### Balance y claridad en la jugabilidad
 
-- [ ] Ajuste de dificultad por nivel (velocidad de barriles, frecuencia de hazards).
+- [ ] Ajuste de dificultad por nivel (velocidad de carretes, frecuencia de hazards).
 - [ ] Feedback al morir más claro (animaciones, mensajes).
 - [ ] Boss final con patrones más telegrafiados y barra de vida visible.
 
