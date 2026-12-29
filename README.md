@@ -26,6 +26,7 @@ Juegas como un técnico WISP escalando torres de telecom, esquivando carretes de
 - **X** — Disparar ondas de radio (boss fight, con espectro licenciado)
 - **ESC / P** — Pausa
 - **C** — Pantalla CRT sí/no (en el título; también en la pausa)
+- **`?lang=en|es|pt`** en la dirección — Idioma inicial, si el jugador aún no eligió uno
 
 ---
 

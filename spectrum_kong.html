@@ -263,7 +263,9 @@ const STRINGS = {
   }
 };
 
-let lang = 'EN';
+// ?lang= from the page that links here: only a starting point, saved when the player picks a language
+let lang = (new URLSearchParams(location.search).get('lang') || '').toUpperCase();
+if (!Object.keys(STRINGS).includes(lang)) lang = 'EN';
 try { const saved = localStorage.getItem('spectrumKongLang'); if (Object.keys(STRINGS).includes(saved)) lang = saved; } catch(e) {}
 setLang(lang, false);
 function setLang(code, save = true) {

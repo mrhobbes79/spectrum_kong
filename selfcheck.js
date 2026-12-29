@@ -3,14 +3,14 @@
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const FILE = process.argv[2] || path.join(__dirname, 'spectrum_kong.html');
 const SRC = fs.readFileSync(FILE, 'utf8').match(/<script>([\s\S]*)<\/script>/)[1] +
-  '\n;globalThis.G = { LEVELS, game, player, keys, update, startGame, loadLevel, saveHighScore, render, setLang, STRINGS, BIG, SMALL, MARKS, crt: () => crt };';
+  '\n;globalThis.G = { LEVELS, game, player, keys, update, startGame, loadLevel, saveHighScore, render, setLang, STRINGS, BIG, SMALL, MARKS, crt: () => crt, lang: () => lang };';
 
-function boot(blockStorage, saved = {}) {
+function boot(blockStorage, saved = {}, search = '') {
   const any = () => new Proxy(function () {}, { get: (t, k) => k === Symbol.toPrimitive ? () => 0 : k in t ? t[k] : any(), set: () => true, apply: () => any(), construct: () => any() });
   const storage = () => { if (blockStorage) throw new Error('SecurityError'); };
   const listeners = {}, on = (t, f) => { listeners[t] = f; };
   const box = {
-    console, setTimeout: () => 0, clearTimeout() {}, requestAnimationFrame() {}, navigator: {}, ImageData: function () {},
+    console, URLSearchParams, location: { search }, setTimeout: () => 0, clearTimeout() {}, requestAnimationFrame() {}, navigator: {}, ImageData: function () {},
     window: { AudioContext: function () { return { currentTime: 0, sampleRate: 1, createOscillator: any, createGain: any, createBuffer: () => ({ getChannelData: () => [] }), createBufferSource: any, createBiquadFilter: any }; }, addEventListener: on, innerWidth: 800, innerHeight: 600, matchMedia: () => ({ matches: true }) },
     document: { getElementById: any, createElement: any, addEventListener: on, documentElement: {} },
     localStorage: { getItem: k => { storage(); return saved[k] ?? null; }, setItem: (k, v) => { storage(); saved[k] = v; } },
@@ -217,5 +217,15 @@ for (const l of [1, 2, 3]) {
   const codes = ['TITLE', 'LANGUAGE_SELECT'].every(s => { const m = on(s, 'XXMICHELADA'), w = on(s, 'WISPA'); return quiet(m, s) && m.game.invincibleTimer === 1800 && quiet(w, s) && w.game.rainbowMode; });
   const keys = !on('TITLE', 'C').crt() && on('TITLE', 'H').game.state === 'INSTRUCTIONS' && on('TITLE', 'MICHELADAH').game.state === 'INSTRUCTIONS' && !on('TITLE', 'MICHELADAC').crt();
   check('secret codes', codes && keys, `both work with no side effects ${codes}, C and H still work ${keys}`);
+}
+
+// 12. ?lang= from the linking page: the selector opens on it, a saved choice wins, and only a choice is saved
+{
+  const open = (search, saved = {}, blocked = false) => { const g = boot(blocked, saved, search); return { g, saved, is: code => g.lang() === code && g.page.document.documentElement.lang === code.toLowerCase() && g.game.state === 'LANGUAGE_SELECT' }; };
+  const valid = ['EN', 'ES', 'PT'].every(c => { const o = open('?lang=' + c.toLowerCase()); return o.is(c) && !('spectrumKongLang' in o.saved) && open('?lang=' + c.toLowerCase(), {}, true).is(c); });
+  const invalid = ['', '?lang=', '?lang=fr', '?lang=es-MX', '?lang=__proto__', '?lang=%E0%A4%A', '?x=es'].every(s => open(s).is('EN'));
+  const o = open('?lang=es'); o.g.press('Space'); const confirmed = o.g.game.state === 'TITLE' && o.g.lang() === 'ES' && !('spectrumKongLang' in o.saved);
+  o.g.press('ArrowRight'); const wins = o.saved.spectrumKongLang === 'PT' && open('?lang=es', o.saved).is('PT') && open('?lang=es', { spectrumKongLang: 'EN' }).is('EN') && open('?lang=es', { spectrumKongLang: 'XX' }).is('ES');
+  check('language from the link', valid && invalid && confirmed && wins, `valid ${valid}, invalid ${invalid}, not saved by itself ${confirmed}, saved choice wins ${wins}`);
 }
 process.exit(failed ? 1 : 0);
