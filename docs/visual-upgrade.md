@@ -273,22 +273,6 @@ Textos nuevos: `crt` CRT SCREEN / PANTALLA CRT / TELA CRT; `on` ON / SÍ / SIM; 
 | 53 | Competidores que lanzan carretes de fibra. |
 | 93 | Ajuste de dificultad por nivel (velocidad de carretes, frecuencia de hazards). |
 
-### Sitio (`wispgames-website`)
-
-| Archivo y línea | EN | ES | PT |
-|---|---|---|---|
-| `src/images.ts` 83-85 | A pixel technician jumps a rolling fiber spool while a purple boss pushes more from the top of a red and white tower. | Un técnico en píxeles salta un carrete de fibra mientras un jefe morado empuja más desde lo alto de una torre roja y blanca. | Um técnico em pixels pula um carretel de fibra enquanto um chefe roxo empurra outros do alto de uma torre vermelha e branca. |
-| `src/images.ts` 93-95 | Level 1, a water tower at night: the technician jumps over a red fiber spool between two platforms. | Nivel 1, una torre de agua de noche: el técnico salta un carrete de fibra rojo entre dos plataformas. | Nível 1, uma torre de água à noite: o técnico pula um carretel de fibra vermelho entre duas plataformas. |
-| `src/images.ts` 103-105 | ...among three kinds of fiber spools and a spectrum ghost. | ...entre tres tipos de carretes y un fantasma del espectro. | ...entre três tipos de carretéis e um fantasma do espectro. |
-| `src/images.ts` 229 | Jump the first spools | Salta los primeros carretes | Pule os primeiros carretéis |
-| `src/images.ts` 231 | Three kinds of spools at once | Tres tipos de carretes a la vez | Três tipos de carretéis ao mesmo tempo |
-| `src/i18n/translations.ts` 416, 486, 556 | ...dodge fiber spools and defeat... | ...esquiva carretes de fibra y vence... | ...desvie de carretéis de fibra e derrote... |
-| `src/i18n/translations.ts` 419, 489, 559 | Dodge the fiber spools, collect... | Esquiva los carretes de fibra, junta... | Desvie dos carretéis de fibra, junte... |
-| `src/pages/[...lang]/games/spectrum-kong.astro` 22, 31, 40 | One kind of spool, and it only rolls down. | Un solo tipo de carrete, y solo rueda hacia abajo. | Um só tipo de carretel, e ele só rola para baixo. |
-| `src/pages/[...lang]/games/spectrum-kong.astro` 23, 32, 41 | ...while the spools keep coming. | ...mientras siguen cayendo carretes. | ...enquanto os carretéis continuam caindo. |
-
-Arte del sitio por rehacer: `key`, `key-mobile`, `title`, `level-1-barrel-jump` (y renombrar a `level-1-spool-jump` en `images.ts` 92 y 229 y en `spectrum-kong.astro` 55), `level-2-install`, `level-3-rooftop`, `boss-radio-waves`, `stage-clear`. El logo cambió: KONG ahora es acero y cian. `src/components/KongPiece.astro` dibuja barriles pequeños en la página: cambiarlos por carretes. `public/play/spectrum-kong/index.html` es la copia jugable: se reemplaza con el juego terminado. También los mencionan `docs/design/site-refresh.md`, `docs/design/mockups/comp.html` y los guiones de `docs/design/capture/`.
-
 ## 14. Orden de implementación
 
 1. **Paleta, mapas de bits y fuentes** (`parts/art1.js`). *Listo cuando:* `node fit.mjs` dice que todo cabe y que todos los signos existen en los tres idiomas.
@@ -298,10 +282,10 @@ Arte del sitio por rehacer: `key`, `key-mobile`, `title`, `level-1-barrel-jump` 
 5. **Jefe y tormenta.** *Listo cuando:* el círculo de 40 px coincide con el radio real y la vida se lee en la franja.
 6. **Marcador y pantallas.** *Listo cuando:* los clics de idioma caen donde antes y las nueve pantallas se revisaron en EN, ES y PT.
 7. **Efectos y movimiento reducido.** *Listo cuando:* con la preferencia activa nada tiembla, destella ni parpadea.
-8. **Textos de carrete** en juego, README y sitio. *Listo cuando:* buscar `barrel|barril|barris` en textos visibles no da resultados.
+8. **Textos de carrete** en juego y README. *Listo cuando:* buscar `barrel|barril|barris` en textos visibles no da resultados.
 9. **Cierre.** *Listo cuando:* `selfcheck.js` pasa sin tocarlo, las secciones [6] y [8] a [10] no cambian, hay 0 peticiones de red, la mediana con GPU queda bajo 2 ms y se jugó una partida completa en Chrome, Safari y Firefox.
 
-En el repo están 1 a 7, y de 8 el juego y el README. Falta el sitio.
+En el repo están 1 a 8.
 
 ### Inventario de piezas
 
