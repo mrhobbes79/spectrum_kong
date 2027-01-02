@@ -1,23 +1,24 @@
 // Self-check: node selfcheck.js [file.html]   (no dependencies, under a minute)
 // Runs the game logic without a browser and exits 1 if something breaks.
-const fs = require('fs'), vm = require('vm'), path = require('path');
+const fs = require('fs'), vm = require('vm'), path = require('path'), assert = require('assert');
 const FILE = process.argv[2] || path.join(__dirname, 'spectrum_kong.html');
 const SRC = fs.readFileSync(FILE, 'utf8').match(/<script>([\s\S]*)<\/script>/)[1] +
-  '\n;globalThis.G = { LEVELS, game, player, keys, update, startGame, loadLevel, saveHighScore, render, setLang, STRINGS, BIG, SMALL, MARKS, crt: () => crt, lang: () => lang };';
+  '\n;globalThis.G = { LEVELS, game, player, keys, update, startGame, loadLevel, saveHighScore, render, setLang, STRINGS, BIG, SMALL, MARKS, crt: () => crt, lang: () => lang, booth, boothGame, music: () => musicPlaying };';
 
 function boot(blockStorage, saved = {}, search = '') {
   const any = () => new Proxy(function () {}, { get: (t, k) => k === Symbol.toPrimitive ? () => 0 : k in t ? t[k] : any(), set: () => true, apply: () => any(), construct: () => any() });
   const storage = () => { if (blockStorage) throw new Error('SecurityError'); };
   const listeners = {}, on = (t, f) => { listeners[t] = f; };
   const box = {
-    console, URLSearchParams, location: { search }, setTimeout: () => 0, clearTimeout() {}, requestAnimationFrame() {}, navigator: {}, ImageData: function () {},
+    console, URLSearchParams, location: { search }, setTimeout: () => 0, clearTimeout() {}, requestAnimationFrame() {}, navigator: { getGamepads: () => box.pads }, pads: [], ImageData: function () {},
+    Date: class extends Date { constructor(...a) { super(...(a.length ? a : [box.today ?? Date.now()])); } }, KeyboardEvent: function (type, o) { return { type, preventDefault() {}, ...o }; },
     window: { AudioContext: function () { return { currentTime: 0, sampleRate: 1, createOscillator: any, createGain: any, createBuffer: () => ({ getChannelData: () => [] }), createBufferSource: any, createBiquadFilter: any }; }, addEventListener: on, innerWidth: 800, innerHeight: 600, matchMedia: () => ({ matches: true }) },
-    document: { getElementById: any, createElement: any, addEventListener: on, documentElement: {} },
+    document: { getElementById: any, createElement: any, addEventListener: on, dispatchEvent: e => listeners[e.type](e), documentElement: { style: {} } },
     localStorage: { getItem: k => { storage(); return saved[k] ?? null; }, setItem: (k, v) => { storage(); saved[k] = v; } },
   };
   vm.runInNewContext(SRC, box);
   const g = box.G;
-  g.page = box; g.press = (code, key = '') => listeners.keydown({ code, key, preventDefault() {} });
+  g.page = box; g.fire = (type, e) => listeners[type]({ preventDefault() {}, ...e }); g.press = (code, key = '') => listeners.keydown({ code, key, preventDefault() {} });
   g.start = l => { g.startGame(); g.game.currentLevel = l; g.loadLevel(l); };
   g.step = (...held) => { for (const k in g.keys) g.keys[k] = false; held.forEach(k => { g.keys[k] = true; }); g.update(); };
   // Run a frame with the player out of the way
@@ -227,5 +228,117 @@ for (const l of [1, 2, 3]) {
   const o = open('?lang=es'); o.g.press('Space'); const confirmed = o.g.game.state === 'TITLE' && o.g.lang() === 'ES' && !('spectrumKongLang' in o.saved);
   o.g.press('ArrowRight'); const wins = o.saved.spectrumKongLang === 'PT' && open('?lang=es', o.saved).is('PT') && open('?lang=es', { spectrumKongLang: 'EN' }).is('EN') && open('?lang=es', { spectrumKongLang: 'XX' }).is('ES');
   check('language from the link', valid && invalid && confirmed && wins, `valid ${valid}, invalid ${invalid}, not saved by itself ${confirmed}, saved choice wins ${wins}`);
+}
+
+// 13. Booth mode
+const stand = {
+  key: 'boothSpectrumKong',
+  own: { spectrumKongLang: 'PT', spectrumKongHelp: 'seen', spectrumKongCrt: 'off', spectrumKongScores: '[{"name":"OWN","score":9}]' },
+  turnStates: ['PLAYING', 'PAUSED', 'INSTRUCTIONS', 'LEVEL_CLEAR'],
+  boot({ store = {}, search = '?booth=1&lang=es', blocked = false, now }) {
+    const used = [], log = k => { used.push(k); }, spy = new Proxy(store, { get: (t, k) => (log(k), t[k]), set: (t, k, v) => (log(k), t[k] = v, true) });
+    const g = boot(blocked, spy, search), { game, player, page } = g; page.today = now;
+    return {
+      booth: g.booth, used, fire: g.fire, step: n => { for (let i = 0; i < n; i++) g.update(); }, lang: g.lang, setScore: n => { player.score = n; }, end: () => { game.state = 'GAME_OVER'; },
+      keep() { Object.assign(player, { lives: 3, x: 790, y: 60, vy: 0, dead: false }); game.invincibleTimer = 99; },
+      goto(state) { game.state = state; if (state === 'INSTRUCTIONS') game.helpFromPause = true; },
+      combo(n = 125) { for (const code of ['ControlLeft', 'ShiftLeft', 'KeyB']) g.fire('keydown', { code, key: code, ctrlKey: true, shiftKey: true }); this.step(n); for (const code of ['KeyB', 'ShiftLeft', 'ControlLeft']) g.fire('keyup', { code }); },
+      title: () => game.state === 'TITLE' && !g.music(), paused: () => game.state === 'PAUSED', cheats: () => game.rainbowMode || game.invincibleTimer > 600, now: t => { page.today = t; }, pads: p => { page.pads = p; }, render: g.render, page,
+    };
+  },
+};
+// BOOTH MODE: the same checks in Spectrum Kong and WISP Runner; `stand` adapts each game
+{
+  const DAY = 86400000, T0 = new Date(2027, 2, 10, 12).getTime(), KEY = stand.key;
+  const open = (o = {}) => {
+    const s = stand.boot({ now: T0, ...o }); s.b = s.booth;
+    s.tap = (code, key = code, more = {}) => { s.fire('keydown', { code, key, ...more }); s.step(2); s.fire('keyup', { code, key }); };
+    s.begin = () => { s.tap('KeyJ', 'j'); s.step(60); s.tap('KeyJ', 'j'); assert.strictEqual(s.b.phase, 'play'); return s; };
+    s.finish = score => { s.begin(); s.setScore(score); s.end(); s.step(61); assert.strictEqual(s.b.phase, 'over'); return s; };
+    s.names = date => s.b.board(date).map(r => r.name + r.score).join(' ');
+    return s;
+  };
+  // The player's own saves: not read, not written. Without the switch there is no booth at all
+  {
+    const own = stand.own, store = { ...own }, s = open({ store }); s.finish(500); s.tap('KeyJ', 'j'); s.tap('KeyZ', 'z'); s.tap('Enter'); s.step(1900);
+    assert.deepStrictEqual({ ...store, [KEY]: undefined }, { ...own, [KEY]: undefined }); assert.deepStrictEqual([...new Set(s.used)], [KEY]); assert.strictEqual(s.names(), 'ZAA500');
+    for (const search of ['', '?lang=es', '?booth=0', '?booth=']) { const off = stand.boot({ search, store: { ...own } }); off.step(5); assert.strictEqual(off.booth, null, search); assert(!off.used.includes(KEY), search); }
+    const broken = open({ blocked: true }); broken.finish(500); broken.tap('KeyJ', 'j'); broken.tap('Enter'); assert.deepStrictEqual([broken.b.saved, broken.names(), broken.b.phase], [false, 'AAA500', 'attract']);
+    for (const junk of ['{oops', '7', 'null', '{"rev":1}', '{"rev":1,"days":{"2027-03-10":[{"name":"<b>","score":9},{"name":"OKK","score":"x"},null],"__proto__":[]}}']) assert.strictEqual(open({ store: { [KEY]: junk } }).names(), '', junk);
+    console.log('ok   booth: own saves untouched, off without the switch');
+  }
+  // One clock of 150 s, whatever the player does
+  for (const state of stand.turnStates) {
+    const s = open().begin(); s.step(10); s.goto(state); let n = 12;
+    s.fire('keydown', { code: 'F13', key: 'F13' }); // a held key: never idle
+    while (s.b.phase === 'play' && n < 20000) { s.keep(); s.step(1); n++; }
+    assert(n >= 8995 && n <= 9005, `${state}: ${n} steps`); assert(s.b.timeUp); s.fire('keyup', { code: 'F13', key: 'F13' });
+  }
+  console.log(`ok   booth: 150 s in ${stand.turnStates.join(', ')}`);
+  // 30 s without keys: attract, in the language of the launcher, from every screen. A finished turn stays as AAA; one left halfway does not count
+  {
+    const screens = { attract: s => s, help: s => { s.tap('KeyJ', 'j'); return s; }, over: s => s.finish(700), initials: s => { s.finish(700); s.tap('KeyJ', 'j'); return s; }, staff: s => { s.begin(); s.combo(); assert(s.b.staff); return s; } };
+    for (const state of stand.turnStates) screens[state] = s => { s.begin(); s.setScore(700); s.goto(state); return s; };
+    for (const name in screens) {
+      const s = open(); s.tap('ArrowRight'); assert.strictEqual(s.lang(), 'PT'); screens[name](s); s.tap('F13'); // the last key
+      const phase = s.b.phase; s.step(1780); assert.strictEqual(s.b.phase, phase, `${name} left early`); assert.strictEqual(s.lang(), 'PT');
+      s.step(25); assert.deepStrictEqual([s.b.phase, s.lang(), s.b.staff, s.title()], ['attract', 'ES', null, true], name);
+      assert.strictEqual(s.names(), name === 'over' || name === 'initials' ? 'AAA700' : '', name);
+    }
+    const s = open().finish(700); s.fire('keydown', { code: 'KeyX', key: 'x' }); for (let i = 0; i < 1900; i++) { s.fire('keydown', { code: 'KeyX', key: 'x', repeat: true }); s.step(1); } assert.strictEqual(s.b.phase, 'attract', 'something lying on the keyboard');
+    console.log(`ok   booth: 30 s idle in ${Object.keys(screens).join(', ')}`);
+  }
+  // Top five, ties below, arrows only, and a new day starts empty with the old one still readable
+  {
+    const store = {}, s = open({ store });
+    for (const n of [500, 400, 300, 200, 100]) { s.finish(n); s.tap('KeyJ', 'j'); assert.strictEqual(s.b.phase, 'initials'); s.tap('ArrowUp'); s.tap('ArrowRight'); s.tap('ArrowDown'); s.tap('Space'); s.tap('ArrowDown'); s.tap('Space'); assert.strictEqual(s.b.phase, 'attract'); }
+    assert.strictEqual(s.names(), 'B99500 B99400 B99300 B99200 B99100');
+    for (const n of [50, 100]) { s.finish(n); s.tap('KeyJ', 'j'); assert.strictEqual(s.b.phase, 'attract', 'sixth'); }
+    s.finish(400); assert.strictEqual(s.b.rank(), 3); s.tap('KeyJ', 'j'); for (const c of 'r2d') s.tap('Key', c); s.tap('Enter'); assert.strictEqual(s.names(), 'B99500 B99400 R2D400 B99300 B99200');
+    assert.strictEqual(open({ store }).names(), s.names(), 'after a restart');
+    s.now(T0 + DAY); s.step(1); assert.strictEqual(s.names(), ''); s.finish(10); s.tap('KeyJ', 'j'); s.tap('Enter');
+    assert.deepStrictEqual([s.names(), s.b.dates().join(), s.names('2027-03-10').length], ['AAA10', '2027-03-11,2027-03-10', 34]);
+    // Staff panel: 2 s, two ENTERs, only today
+    s.combo(100); assert(!s.b.staff); s.combo(); assert(s.b.staff); s.tap('ArrowLeft'); assert.strictEqual(s.b.staff.day, 1);
+    s.tap('ArrowDown'); s.tap('Enter'); s.tap('ArrowDown'); s.tap('ArrowDown'); s.tap('Enter'); assert.strictEqual(s.names(), 'AAA10', 'one ENTER, twice interrupted'); s.tap('Enter'); assert.deepStrictEqual([s.names(), s.names('2027-03-10').length], ['', 34]);
+    s.tap('Escape'); assert.deepStrictEqual([s.b.staff, s.b.phase], [null, 'attract']);
+    s.begin(); const c = s.b.clock; s.combo(); const frozen = s.b.clock; s.step(300); assert.strictEqual(s.b.clock, frozen); s.tap('Enter'); s.step(5); assert(s.b.clock < frozen && s.b.phase === 'play' && frozen < c);
+    console.log('ok   booth: board, initials, new day, staff panel');
+  }
+  // Typed codes do nothing; the gamepad presses the same keys
+  {
+    for (const code of ['WISPA', 'MICHELADA', 'CAMBALACHE']) { const s = open(); for (const ch of code) s.tap('Key' + ch, ch.toLowerCase()); assert(!s.cheats(), code); }
+    const s = open(), press = (i, axes = [0, 0]) => { s.pads([{ buttons: Array.from({ length: 17 }, (_, k) => ({ pressed: k === i })), axes }]); s.step(3); s.pads([]); s.step(3); };
+    press(8); assert.strictEqual(s.b.phase, 'help'); s.step(60); press(0); assert.strictEqual(s.b.phase, 'play');
+    press(9); assert(s.paused()); press(9); assert(!s.paused());
+    s.setScore(900); s.end(); s.step(61); press(0); press(-1, [0, -1]); press(0); press(13); press(0); press(0); assert.strictEqual(s.names(), 'B9A900');
+    console.log('ok   booth: codes off, gamepad');
+  }
+}
+
+// 14. Booth mode texts: in the font, inside their panel and not on each other, with a full board and with an empty one
+{
+  const bad = new Set(); let drawn = 0;
+  for (const lang of ['en', 'es', 'pt']) for (const full of [false, true]) {
+    const rows = ['WWW', 'M8W', 'R2D', 'ANA', 'AAA'].map((name, i) => ({ name, score: 999999 - i })), data = JSON.stringify({ rev: 1, days: full ? { '2027-03-08': rows, '2027-03-09': rows, '2027-03-10': rows } : {} });
+    const s = stand.boot({ store: { boothSpectrumKong: data }, search: '?booth=1&lang=' + lang, now: new Date(2027, 2, 10).getTime() }), { page, booth } = s; let boxes = [], panels = [];
+    const { panel, tab, dim } = page;
+    page.panel = (x, y, w, h, c) => { panels.push([x + 5, y + 5, x + w - 5, y + h - 5]); panel(x, y, w, h, c); };
+    page.tab = (x, y, w, h, ...o) => { panels.push([x + 2, y + 1, x + w - 2, y + h - 1]); tab(x, y, w, h, ...o); };
+    page.dim = a => { boxes = []; panels = []; dim(a); }; // what is under the veil does not count
+    page.text = (t, x, y, c, { big = false, align = 'left' } = {}) => {
+      const w = page.layout(t, big).w, l = Math.round(align === 'center' ? x - w / 2 : align === 'right' ? x - w : x), me = [l, y, l + w, y + 7], where = `${lang} ${booth.staff ? 'staff' : booth.phase}: "${t}"`; drawn++;
+      const [x0, y0, x1, y1] = panels.findLast(b => l >= b[0] && l < b[2] && y >= b[1] && y < b[3]) || [0, 0, 400, 300];
+      if (l < x0 || l + w > x1 || y < y0 || y + 7 > y1) bad.add(where + ' leaves its box');
+      for (const b of boxes) if (l < b[2] && l + w > b[0] && y < b[3] && y + 7 > b[1]) bad.add(where + ' on ' + b[4]);
+      for (const ch of t.toUpperCase().normalize('NFD')) if (ch !== ' ' && !page.G.MARKS[ch] && !(big ? page.G.BIG : page.G.SMALL)[ch]) bad.add(where + ' has no sign for ' + ch);
+      boxes.push([...me, t]); return w;
+    };
+    const look = () => { boxes = []; panels = []; s.render(); };
+    look(); s.step(500); look(); s.fire('keydown', { code: 'KeyJ', key: 'j' }); s.fire('keyup', { code: 'KeyJ' }); look(); s.step(61); s.fire('keydown', { code: 'KeyJ', key: 'j' }); s.fire('keyup', { code: 'KeyJ' }); look();
+    s.goto('PAUSED'); look(); s.goto('INSTRUCTIONS'); look(); s.setScore(1e6); page.G.boothGame.end(); booth.timeUp = true; s.step(1); page.G.game.gameOverTimer = 200; look(); s.step(61); s.fire('keydown', { code: 'KeyJ', key: 'j' }); look();
+    s.combo(); booth.staff.day = full ? 1 : 0; booth.saved = false; look(); booth.staff.sure = true; look();
+  }
+  check('booth texts fit, EN ES PT', drawn > 400 && !bad.size, `${drawn} texts drawn, ${bad.size} problems${[...bad].map(m => '\n       ' + m).join('')}`);
 }
 process.exit(failed ? 1 : 0);

@@ -30,6 +30,18 @@ Juegas como un técnico WISP escalando torres de telecom, esquivando carretes de
 
 ---
 
+## 🏢 Modo stand
+
+Para dejar el juego solo en una feria: tabla del día, cualquier tecla empieza, turnos de 150 segundos, iniciales, y vuelta a la tabla tras 30 segundos sin teclas. No lee ni escribe las partidas normales. Necesita Google Chrome; no necesita internet.
+
+- **Abrir**: doble clic en `booth.command` (macOS) o `booth.bat` (Windows). El idioma inicial se cambia en la línea `LANGUAGE` de ese archivo. Si el juego se cierra, se abre otra vez en 5 segundos.
+- **Panel del personal**: mantener **Ctrl+Shift+B** 2 segundos. ← → muestra la tabla de otros días; borrar la de hoy pide ENTER dos veces.
+- **Cerrar**: mantener **Cmd+Q** (macOS) o **Alt+F4** (Windows), y luego **S** en la ventana del lanzador antes de 5 segundos.
+- **Control (gamepad)**: cruceta o palanca para moverse, A salta o acepta, B o X instala, Y o RB dispara, START pausa.
+- Las tablas viven en la carpeta `booth-data`, junto al juego: no la borres durante la feria.
+
+---
+
 ## 🧱 Niveles
 
 1. 🏗️ **Rural Water Tower**  

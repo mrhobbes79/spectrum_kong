@@ -30,6 +30,9 @@ const ctx = canvas.getContext('2d');
 const W = 800, H = 600;
 const HUD_TOP = 40, HUD_BOT = 20;
 const GAME_TOP = HUD_TOP, GAME_BOT = H - HUD_BOT;
+const BOOTH = new URLSearchParams(location.search).get('booth') === '1';
+// The player's own saves. Booth mode neither reads nor writes them
+function saves() { return BOOTH ? { getItem: () => null, setItem() {} } : localStorage; }
 
 // ============================================================
 // [1] CONSTANTS & CONFIG
@@ -266,13 +269,13 @@ const STRINGS = {
 // ?lang= from the page that links here: only a starting point, saved when the player picks a language
 let lang = (new URLSearchParams(location.search).get('lang') || '').toUpperCase();
 if (!Object.keys(STRINGS).includes(lang)) lang = 'EN';
-try { const saved = localStorage.getItem('spectrumKongLang'); if (Object.keys(STRINGS).includes(saved)) lang = saved; } catch(e) {}
+try { const saved = saves().getItem('spectrumKongLang'); if (Object.keys(STRINGS).includes(saved)) lang = saved; } catch(e) {}
 setLang(lang, false);
 function setLang(code, save = true) {
   lang = code;
   document.documentElement.lang = code.toLowerCase();
   canvas.setAttribute('aria-label', S('aria'));
-  if (save) try { localStorage.setItem('spectrumKongLang', code); } catch(e) {}
+  if (save) try { saves().setItem('spectrumKongLang', code); } catch(e) {}
 }
 function cycleLang(step) {
   const codes = Object.keys(STRINGS);
@@ -462,6 +465,7 @@ document.addEventListener('keydown', e => {
   // Prevent browser defaults for all game keys during gameplay
   const gameKeys = ['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD','KeyE','KeyX','KeyF','Escape'];
   if (gameKeys.includes(e.code)) e.preventDefault();
+  if (BOOTH && booth.key(e)) return;
   game.idle = 0;
   if (e.repeat) return; // a held key must not walk through the screens
   keys[e.code] = true;
@@ -489,7 +493,7 @@ document.addEventListener('keydown', e => {
       break;
     case 'INSTRUCTIONS':
       if (game.helpFromPause) { if (confirm || e.code === 'Escape') game.state = 'PAUSED'; }
-      else if (confirm) { helpSeen = true; try { localStorage.setItem('spectrumKongHelp', 'seen'); } catch (e) {} startGame(); }
+      else if (confirm) { helpSeen = true; try { saves().setItem('spectrumKongHelp', 'seen'); } catch (e) {} startGame(); }
       else if (e.code === 'KeyH') game.helpShort = false;
       else if (e.code === 'Escape') game.state = 'TITLE';
       break;
@@ -519,9 +523,9 @@ document.addEventListener('keydown', e => {
   }
 });
 document.addEventListener('pointerdown', () => { game.idle = 0; });
-document.addEventListener('keyup', e => { keys[e.code] = false; });
+document.addEventListener('keyup', e => { keys[e.code] = false; if (BOOTH) booth.keyup(e); });
 // Losing focus loses the keyup events: release everything and pause
-window.addEventListener('blur', () => { clearKeys(); if (game.state === 'PLAYING') pauseGame(); });
+window.addEventListener('blur', () => { clearKeys(); if (BOOTH) booth.blur(); if (game.state === 'PLAYING') pauseGame(); });
 
 function clearKeys() { for (const k in keys) keys[k] = false; }
 
@@ -530,14 +534,14 @@ const PAUSE_MENU = [
   { key: 'instr_title', run() { openHelp(false, true); } },
   { key: 'crt', value: () => crt ? 'on' : 'off', run: toggleCrt },
   { key: 'pause_quit', run() { game.state = 'TITLE'; } },
-];
+].slice(0, BOOTH ? 2 : 4); // at a stand nobody quits or changes the screen for the next visitor
 // The first game, and the first one after an abandoned screen, starts with a short help; the full one is always on H
 let helpSeen = false;
-try { helpSeen = localStorage.getItem('spectrumKongHelp') === 'seen'; } catch (e) {}
+try { helpSeen = saves().getItem('spectrumKongHelp') === 'seen'; } catch (e) {}
 function openHelp(short, fromPause) { game.helpShort = short; game.helpFromPause = fromPause; game.state = 'INSTRUCTIONS'; }
 function toggleCrt() {
   crt = !crt;
-  try { localStorage.setItem('spectrumKongCrt', crt ? 'on' : 'off'); } catch (e) {}
+  try { saves().setItem('spectrumKongCrt', crt ? 'on' : 'off'); } catch (e) {}
 }
 function pauseGame() { game.state = 'PAUSED'; game.pauseChoice = 0; stopMusic(); }
 function resumeGame() { clearKeys(); game.state = 'PLAYING'; startMusic(); }
@@ -549,6 +553,160 @@ function isDown() { return keys['ArrowDown'] || keys['KeyS']; }
 function isJump() { return keys['Space']; }
 function isInstall() { return keys['KeyE']; }
 function isShoot() { return keys['KeyX'] || keys['KeyF']; }
+
+// ============================================================
+// [4B] BOOTH MODE
+// ============================================================
+let clearFor = 0;
+const boothGame = {
+  key: 'boothSpectrumKong',
+  pad: { 1: 'KeyE', 2: 'KeyE', 3: 'KeyX', 5: 'KeyX', 9: 'KeyP' }, // the rest: arrows and SPACE
+  lang: () => lang,
+  setLang,
+  turnLang: cycleLang,
+  score: () => player.score,
+  over: () => game.state === 'GAME_OVER' || game.state === 'VICTORY',
+  end() { game.state = 'GAME_OVER'; game.gameOverTimer = 0; game.floatingTexts = []; stopMusic(); },
+  attract() { game.state = 'TITLE'; stopMusic(); },
+  help() { openHelp(true, false); },
+  play() { game.invincibleTimer = 0; startGame(); },
+  tick() {
+    game.highScores = booth.board(); // the HUD record is today's
+    clearFor = game.state === 'LEVEL_CLEAR' && booth.phase === 'play' ? clearFor + 1 : 0;
+    if (clearFor > 240) nextLevel(); // levels follow one another by themselves
+  },
+};
+// Started by booth.command or booth.bat with ?booth=1. One loop for an unattended stand:
+// attract, help, a turn of 150 s, initials, attract. This block is the same in Spectrum Kong and
+// WISP Runner; what depends on the game is in boothGame, right below. Without the switch nothing here runs.
+const booth = !BOOTH ? null : (() => {
+  const TURN = 150 * 60, IDLE = 30 * 60, HOLD = 2 * 60, GUARD = 60; // steps of 1/60 s
+  const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  const TEXT = { // EN, ES, PT
+    board: ["TODAY'S BOARD", 'TABLA DE HOY', 'RANKING DE HOJE'],
+    empty: ['Empty board. First place is open.', 'Tabla vacía. El primer lugar está libre.', 'Ranking vazio. O primeiro lugar está livre.'],
+    any: ['PRESS ANY KEY', 'PRESIONA CUALQUIER TECLA', 'APERTE QUALQUER TECLA'],
+    rank: ['#%N% TODAY', '#%N% HOY', '#%N% HOJE'],
+    initials: ['ENTER YOUR INITIALS', 'INGRESA TUS INICIALES', 'INSIRA SUAS INICIAIS'],
+    hint: ['Type or use the arrows. ENTER saves.', 'Escribe o usa las flechas. ENTER guarda.', 'Digite ou use as setas. ENTER salva.'],
+    timeUp: ["TIME'S UP", 'SE ACABÓ EL TIEMPO', 'ACABOU O TEMPO'],
+    staff: ['BOOTH STAFF', 'PERSONAL DEL STAND', 'EQUIPE DO ESTANDE'],
+    back: ['Back to the game', 'Volver al juego', 'Voltar ao jogo'],
+    clear: ["Clear today's board", 'Borrar la tabla de hoy', 'Apagar o ranking de hoje'],
+    sure: ['ENTER again to clear', 'ENTER otra vez para borrar', 'ENTER de novo para apagar'],
+    close: ['Close: Cmd+Q or Alt+F4', 'Cerrar: Cmd+Q o Alt+F4', 'Fechar: Cmd+Q ou Alt+F4'],
+    unsaved: ['The board is not being saved.', 'La tabla no se está guardando.', 'O ranking não está sendo salvo.'],
+  };
+  const held = new Set(), pad = new Map(), home = boothGame.lang();
+  let idle = 0, hold = 0, data = { rev: 0, days: {} }; // days: { '2027-03-10': [{ name, score }, ...] }
+  const me = {
+    phase: 'attract', // attract, help, play, over, initials
+    age: 0, // steps in this phase
+    clock: 0, timeUp: false, letters: [], slot: 0, saved: true,
+    staff: null, // open panel: { row, day, sure }
+    text: key => TEXT[key][['EN', 'ES', 'PT'].indexOf(boothGame.lang())],
+    time: () => { const s = Math.ceil(me.clock / 60); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; },
+    today: () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'); },
+    dates: () => [me.today(), ...Object.keys(data.days).filter(d => d !== me.today()).sort().reverse()], // today first
+    board: (date = me.today()) => data.days[date] || [],
+    rank() { // place in today's top five, or 0; on ties the earlier score stays above
+      const score = boothGame.score(), place = me.board().filter(r => r.score >= score).length + 1;
+      return score > 0 && place <= 5 ? place : 0;
+    },
+    key(e) { // true: the game must not see this key
+      if (!e.metaKey && !(e.altKey && e.code === 'F4')) e.preventDefault(); // the ways to close stay
+      if (!e.repeat) idle = 0;
+      held.add(e.code);
+      if (/^(Control|Shift|Alt|Meta|OS|Audio|Media|F\d)|Lock$/.test(e.code)) return true;
+      if (me.phase === 'play' && !me.staff) return false;
+      const up = e.code === 'ArrowUp', down = e.code === 'ArrowDown', left = e.code === 'ArrowLeft', right = e.code === 'ArrowRight', enter = /Enter$/.test(e.code);
+      if (e.ctrlKey || e.altKey || e.metaKey || e.repeat && !(me.phase === 'initials' && (up || down))) return true;
+      if (me.staff) {
+        const s = me.staff, sure = s.sure; s.sure = false;
+        if (up || down) s.row = 1 - s.row;
+        else if (left) s.day = Math.min(s.day + 1, me.dates().length - 1); // older
+        else if (right) s.day = Math.max(s.day - 1, 0);
+        else if (e.code === 'Escape' || enter && s.row === 0) me.staff = null;
+        else if (enter && !sure) s.sure = true;
+        else if (enter) { delete data.days[me.today()]; s.day = 0; store(); }
+      } else if (me.phase === 'attract') {
+        if (left || right) boothGame.turnLang(left ? -1 : 1);
+        else { boothGame.help(); go('help'); }
+      } else if (me.phase === 'help') {
+        if (me.age >= GUARD) { boothGame.play(); me.clock = TURN; me.timeUp = false; go('play'); }
+      } else if (me.phase === 'over') {
+        if (me.age < GUARD) return true; // still hitting the keys of the game
+        if (me.rank()) { me.letters = ['A', 'A', 'A']; me.slot = 0; go('initials'); } else attract();
+      } else {
+        if (up || down) me.letters[me.slot] = ABC[(ABC.indexOf(me.letters[me.slot]) + (up ? 1 : ABC.length - 1)) % ABC.length];
+        else if (left || e.code === 'Backspace') me.slot = Math.max(0, me.slot - 1);
+        else if (right || e.code === 'Space' && me.slot < 2) me.slot = Math.min(2, me.slot + 1);
+        else if (enter || e.code === 'Space') { sign(); attract(); }
+        else if (/^[a-z0-9]$/i.test(e.key)) { me.letters[me.slot] = e.key.toUpperCase(); me.slot = Math.min(2, me.slot + 1); }
+      }
+      return true;
+    },
+    keyup(e) { if (/^(Meta|OS)/.test(e.code)) held.clear(); else held.delete(e.code); }, // macOS loses the keyups under Cmd
+    blur() { held.clear(); },
+    step() { // 60 times a second; true while the game itself must advance
+      readPads();
+      boothGame.tick();
+      me.age++;
+      idle = held.size && me.phase === 'play' && !me.staff ? 0 : idle + 1; // outside a turn, something lying on the keyboard is not a visitor
+      hold = held.has('KeyB') && [/^Control/, /^Shift/].every(k => [...held].some(c => k.test(c))) ? hold + 1 : 0;
+      if (hold === HOLD) me.staff = { row: 0, day: 0, sure: false };
+      if (idle >= IDLE) { if (me.phase === 'over' || me.phase === 'initials') sign(); attract(); } // a finished turn nobody signs stays as AAA
+      if (me.staff || me.phase !== 'play') return false;
+      if (--me.clock <= 0) { me.timeUp = true; boothGame.end(); }
+      if (boothGame.over()) go('over');
+      return me.phase === 'play';
+    },
+  };
+  function go(phase) { me.phase = phase; me.age = 0; }
+  function attract() { me.staff = null; me.clock = idle = 0; boothGame.attract(); boothGame.setLang(home); go('attract'); }
+  function sign() {
+    const place = me.rank(), name = me.phase === 'initials' ? me.letters.join('') : 'AAA';
+    if (!place) return;
+    const list = [...me.board()]; list.splice(place - 1, 0, { name, score: boothGame.score() });
+    data.days[me.today()] = list.slice(0, 5); store();
+  }
+  // Chrome writes localStorage to disk seconds later, so a crash right after a turn could lose it. A copy goes to
+  // IndexedDB, flushed at once; the newer of the two wins at start
+  function store() { data.rev++; local(); mirror(s => s.put(JSON.stringify(data), 'board')); }
+  function local() { try { localStorage.setItem(boothGame.key, JSON.stringify(data)); me.saved = true; } catch (e) { me.saved = false; } }
+  function mirror(run) {
+    try {
+      const open = indexedDB.open(boothGame.key);
+      open.onupgradeneeded = () => open.result.createObjectStore('copy');
+      open.onsuccess = () => { run(open.result.transaction('copy', 'readwrite', { durability: 'strict' }).objectStore('copy')); open.result.close(); };
+    } catch (e) {}
+  }
+  function load(json) { // anything that is not a board is left out
+    try {
+      const d = JSON.parse(json); if (!(d.rev >= data.rev)) return;
+      data = { rev: d.rev, days: Object.fromEntries(Object.entries(d.days).filter(([day, list]) => /^\d{4}-\d\d-\d\d$/.test(day) && Array.isArray(list))
+        .map(([day, list]) => [day, list.filter(r => r && /^[A-Z0-9]{3}$/.test(r.name) && Number.isFinite(r.score)).slice(0, 5)])) };
+    } catch (e) {}
+  }
+  // Gamepad: presses the same keys. ponytail: standard layout only; a pad Chrome does not recognise needs its own map
+  function readPads() {
+    const now = new Set();
+    for (const p of navigator.getGamepads?.() || []) if (p) {
+      p.buttons.forEach((b, i) => { if (b.pressed) now.add(boothGame.pad[i] || { 12: 'ArrowUp', 13: 'ArrowDown', 14: 'ArrowLeft', 15: 'ArrowRight' }[i] || 'Space'); });
+      const [x = 0, y = 0] = p.axes;
+      if (x < -0.5) now.add('ArrowLeft'); if (x > 0.5) now.add('ArrowRight'); if (y < -0.5) now.add('ArrowUp'); if (y > 0.5) now.add('ArrowDown');
+    }
+    const send = (type, code, repeat) => document.dispatchEvent(new KeyboardEvent(type, { code, key: code, repeat }));
+    for (const code of pad.keys()) if (!now.has(code)) { pad.delete(code); send('keyup', code); }
+    for (const code of now) { const n = pad.get(code) || 0; pad.set(code, n + 1); if (!n || n > 24 && n % 6 === 0) send('keydown', code, n > 0); }
+  }
+  try { load(localStorage.getItem(boothGame.key)); } catch (e) {}
+  local(); // tells at once whether the board can be saved
+  mirror(s => { const get = s.get('board'); get.onsuccess = () => { load(get.result); local(); }; });
+  document.documentElement.style.cursor = 'none';
+  window.addEventListener('contextmenu', e => e.preventDefault());
+  return me;
+})();
 
 // ============================================================
 // [5] PIXEL ART — palette, bitmaps, font, sprites
@@ -2375,7 +2533,7 @@ const game = {
 
 function loadHighScores() {
   try {
-    game.highScores = JSON.parse(localStorage.getItem('spectrumKongScores'))
+    game.highScores = JSON.parse(saves().getItem('spectrumKongScores'))
       .filter(hs => hs && typeof hs.name === 'string' && Number.isFinite(hs.score))
       .sort((a, b) => b.score - a.score).slice(0, 5);
   } catch(e) { game.highScores = []; } // missing, blocked or not a list
@@ -2385,7 +2543,7 @@ function saveHighScore() {
   game.highScores.push({ name: game.initials || 'AAA', score: player.score });
   game.highScores.sort((a, b) => b.score - a.score);
   game.highScores = game.highScores.slice(0, 5);
-  try { localStorage.setItem('spectrumKongScores', JSON.stringify(game.highScores)); }
+  try { saves().setItem('spectrumKongScores', JSON.stringify(game.highScores)); }
   catch(e) {} // storage blocked or full: the table lives until the page closes
   game.state = 'TITLE';
 }
@@ -2647,7 +2805,8 @@ function update() {
   if (game.shakeTimer > 0) game.shakeTimer--;
   if (game.lightningFlash > 0) game.lightningFlash--;
   if (game.idleState !== game.state) { game.idleState = game.state; game.idle = 0; }
-  if (++game.idle >= IDLE_LIMIT[game.state]) backToTitle();
+  if (!BOOTH && ++game.idle >= IDLE_LIMIT[game.state]) backToTitle();
+  if (BOOTH && !booth.step()) return;
 
   if (game.state !== 'PLAYING') return;
   game.levelTimer++;
@@ -3267,7 +3426,7 @@ let lo,
   still,
   crt = true;
 try {
-  crt = localStorage.getItem('spectrumKongCrt') !== 'off';
+  crt = saves().getItem('spectrumKongCrt') !== 'off';
 } catch (e) {}
 const calm = () => still.matches; // reduced motion: no shake, flash, chase or blink
 const blink = (period, on) => calm() || game.frameCount % period < on; // period of 20 or more: 3 flashes per second at most
@@ -3420,7 +3579,7 @@ function render() {
     g.translate(Math.round((r() - 0.5) * game.shakeIntensity), Math.round((r() - 0.5) * game.shakeIntensity));
   }
   canvas.onclick = null; // each screen sets its own
-  switch (game.state) {
+  switch (BOOTH && booth.phase === 'initials' ? 'HIGH_SCORE_ENTRY' : game.state) {
     case 'LANGUAGE_SELECT':
       renderLanguageSelect();
       break;
@@ -3447,6 +3606,7 @@ function render() {
       renderHighScoreEntry();
       break;
   }
+  if (BOOTH) renderBooth();
   present();
 }
 
@@ -3832,9 +3992,10 @@ function renderHUD() {
   text(S('highscore'), 64, 3, 'p');
   text(String(Math.max(hi, player.score)).padStart(6, '0'), 64, 11, 'w', { big: true });
   const name = S(lvl.name_key),
-    nameX = 212 - Math.floor(textW(name) / 2);
+    nameX = 212 - Math.floor(textW(BOOTH ? `${S('level')} ${game.currentLevel}` : name) / 2);
   text(`${S('level')} ${game.currentLevel}`, nameX, 3, 'Y'); // left, where no level name has an accent to touch it
-  text(name, nameX, 12, 'w');
+  if (!BOOTH) text(name, nameX, 12, 'w');
+  else if (booth.clock > 1200 || blink(40, 28)) text(booth.time(), 212, 11, booth.clock > 1200 ? 'W' : 'Y', { big: true, align: 'center' });
   if (game.antennaStates.length) {
     text(S('antennas'), 298, 3, 'h');
     game.antennaStates.forEach((a, i) => {
@@ -3916,8 +4077,7 @@ function renderLanguageSelect() {
     ]),
   );
 }
-function renderTitle() {
-  nightStage(206);
+function marquee() {
   // Marquee: lit sign with running bulbs
   box(44, 2, 312, 128, 'k');
   box(45, 3, 310, 126, 'g');
@@ -3949,6 +4109,11 @@ function renderTitle() {
     box(178, 40, 4, 1, 'p');
   } else box(177, 41, 6, 4, 'm');
   text(S('subtitle'), 200, 135, 'w', { align: 'center', edge: 'k' });
+}
+function renderTitle() {
+  nightStage(206);
+  if (BOOTH && booth.age % 960 < 480) renderBoard(); // the board and the title take turns of 8 s
+  else marquee();
   // Scene: the King rolls spools off his stack, Rico jumps what comes
   const T = calm() ? 0 : game.frameCount,
     lap = 150;
@@ -3975,6 +4140,7 @@ function renderTitle() {
   box(0, 218, LW, 82, 'k');
   box(0, 218, LW, 1, 'e');
   box(0, 219, LW, 1, 'f');
+  if (BOOTH) return renderBoothStart();
   if (blink(60, 42)) text(S('start'), 200, 226, 'Y', { big: true, align: 'center' });
   text(S('help_hint'), 135, 240, 'C', { align: 'center' });
   text(`C - ${S('crt')}: ${S(crt ? 'on' : 'off')}`, 265, 240, 'C', { align: 'center' });
@@ -3982,12 +4148,58 @@ function renderTitle() {
   text('<', 156, 269, 'W', { big: true });
   text('>', 272, 269, 'W', { big: true });
   LANGS.forEach(([code], i) => tab(165 + i * 35, 267, 25, 12, code, lang === code));
+  credits();
+  click([...LANGS.map(([code], i) => [330 + i * 70, 535, 50, 22, () => setLang(code)]), [410, 470, 240, 30, toggleCrt]]);
+}
+function credits() {
   const c = S('copyright')
     .split('|')
     .map(s => s.trim());
   text(`${c[0]} / ${c[2]}`, 200, 282, 's', { align: 'center' });
   text(c[1], 200, 291, 's', { align: 'center' });
-  click([...LANGS.map(([code], i) => [330 + i * 70, 535, 50, 22, () => setLang(code)]), [410, 470, 240, 30, toggleCrt]]);
+}
+
+// ---- Booth mode screens ----
+function boardRows(list, y, gap) {
+  if (!list.length) return wrap(booth.text('empty'), 220, true).forEach((line, i) => text(line, 200, y + gap + i * 14, 'W', { big: true, align: 'center' }));
+  list.forEach((r, i) => {
+    const c = i ? 'W' : 'Y';
+    text(String(i + 1), 90, y + i * gap, i ? 's' : 'Y', { big: true });
+    text(r.name, 120, y + i * gap, c, { big: true });
+    text(r.score.toLocaleString('en-US'), 310, y + i * gap, c, { big: true, align: 'right' });
+  });
+}
+function renderBoard() {
+  panel(60, 6, 280, 134, 'g');
+  text(booth.text('board'), 200, 22, 'Y', { big: true, align: 'center' });
+  box(90, 36, 220, 1, 'd');
+  boardRows(booth.board(), 48, 17);
+}
+function renderBoothStart() {
+  if (blink(60, 42)) text(booth.text('any'), 200, 231, 'Y', { big: true, align: 'center' });
+  text('<', 128, 256, 'W', { big: true });
+  text('>', 265, 256, 'W', { big: true });
+  LANGS.forEach(([code], i) => tab(143 + i * 39, 251, 36, 17, code, lang === code, true));
+  credits();
+}
+function renderBooth() {
+  // The clock stays in sight over the help opened from the pause
+  if (booth.phase === 'play' && game.state === 'INSTRUCTIONS') text(booth.time(), 394, 4, 'W', { big: true, align: 'right', edge: 'k' });
+  const s = booth.staff;
+  if (!s) return;
+  dim(0.75);
+  panel(60, 20, 280, 260, 'g');
+  text(booth.text('staff'), 200, 36, 'Y', { big: true, align: 'center' });
+  const dates = booth.dates(),
+    date = dates[s.day];
+  text(date, 200, 58, 'C', { big: true, align: 'center' });
+  if (s.day < dates.length - 1) text('<', 140, 58, 'W', { big: true });
+  if (s.day > 0) text('>', 252, 58, 'W', { big: true });
+  boardRows(booth.board(date), 78, 15);
+  box(74, 154, 252, 1, 'd');
+  [booth.text('back'), booth.text(s.sure ? 'sure' : 'clear')].forEach((label, i) => tab(74, 162 + i * 22, 252, 19, label, s.row === i, true));
+  text(booth.text('close'), 200, 215, 'W', { big: true, align: 'center' });
+  if (!booth.saved) text(booth.text('unsaved'), 200, 240, 'p', { big: true, align: 'center' });
 }
 // Three things are enough to start
 function renderShortHelp() {
@@ -4004,8 +4216,8 @@ function renderShortHelp() {
   spr('wrench', 72, frameOf(10, 2) ? 181 : 176, frameOf(10, 2));
   spr('antenna', 84, 170, 1);
   ['move', 'jump', 'install'].forEach((k, i) => text(S('instr_' + k), 106, [87, 133, 180][i], 'W', { big: true }));
-  text(S('help_full'), 200, 212, 'C', { align: 'center' });
-  if (blink(60, 42)) text(S('instr_continue'), 200, 284, 'Y', { big: true, align: 'center', edge: 'k' });
+  if (!BOOTH) text(S('help_full'), 200, 212, 'C', { align: 'center' });
+  if (blink(60, 42)) text(BOOTH ? booth.text('any') : S('instr_continue'), 200, 284, 'Y', { big: true, align: 'center', edge: 'k' });
 }
 function renderInstructions() {
   if (game.helpShort) return renderShortHelp();
@@ -4106,7 +4318,7 @@ function renderPaused() {
   box(130, 110, 140, 1, 'd');
   PAUSE_MENU.forEach((item, i) => {
     const on = i === game.pauseChoice,
-      y = 122 + i * 20;
+      y = BOOTH ? 134 + i * 30 : 122 + i * 20;
     if (on) {
       box(104, y - 5, 192, 17, 'U');
       box(104, y - 5, 192, 1, 'B');
@@ -4169,7 +4381,9 @@ function renderGameOver() {
       }
   }
   text(`${S('score')} ${player.score}`, 200, 126, 'W', { big: true, align: 'center', edge: 'k' });
-  if (t > 100) {
+  if (BOOTH) {
+    if (booth.timeUp) text(booth.text('timeUp'), 200, 146, 'C', { big: true, align: 'center', edge: 'k' });
+  } else if (t > 100) {
     text(S('click_copy'), 200, 146, 'w', { align: 'center', edge: 'k' });
     canvas.onclick = () => {
       const shareText = S('share').replace('%SCORE%', player.score);
@@ -4182,7 +4396,7 @@ function renderGameOver() {
         );
     };
   }
-  if (t > 60 && blink(40, 25)) text(S('press_space'), 200, 274, 'Y', { big: true, align: 'center' });
+  if (t > 60 && blink(40, 25)) text(BOOTH ? booth.text('any') : S('press_space'), 200, 274, 'Y', { big: true, align: 'center' });
   drawNotice(164);
   updateFloatingTexts();
 }
@@ -4190,15 +4404,18 @@ function renderHighScoreEntry() {
   nightStage();
   dim(0.6);
   panel(80, 24, 240, 252, 'g');
-  text(S('new_highscore'), 200, 40, 'Y', { big: true, align: 'center' });
+  const initials = BOOTH ? booth.letters : game.initials,
+    slot = BOOTH ? booth.slot : initials.length,
+    down = BOOTH ? 12 : 0; // the hint needs two lines
+  text(BOOTH ? booth.text('rank').replace('%N%', booth.rank()) : S('new_highscore'), 200, 40, 'Y', { big: true, align: 'center' });
   text(`${S('score')} ${player.score}`, 200, 56, 'W', { big: true, align: 'center' });
-  text(S('enter_initials'), 200, 76, 'C', { align: 'center' });
+  text(S('enter_initials'), 200, BOOTH ? 71 : 76, 'C', { align: 'center' });
   for (let i = 0; i < 3; i++) {
     const x = 143 + i * 40,
-      on = i === game.initials.length;
+      on = i === slot;
     box(x, 88, 34, 40, on ? 'Y' : 'd');
     box(x + 2, 90, 30, 36, 'k');
-    const ch = game.initials[i];
+    const ch = initials[i];
     if (ch) {
       const id = 'I' + ch;
       if (!A[id]) {
@@ -4213,12 +4430,19 @@ function renderHighScoreEntry() {
       spr(id, x + 3, 94);
     } else if (on && blink(30, 15)) box(x + 6, 120, 22, 3, 'W');
   }
-  if (game.initials.length && blink(40, 25)) text(S('press_enter'), 200, 138, 'G', { align: 'center' });
-  box(100, 154, 200, 1, 'd');
-  text(S('high_scores'), 200, 164, 'p', { big: true, align: 'center' });
+  if (BOOTH) {
+    const x = 160 + slot * 40;
+    for (let i = 0; i < 4; i++) {
+      box(x - i, 83 + i, i * 2 + 1, 1, 'C');
+      box(x - i, 132 - i, i * 2 + 1, 1, 'C');
+    }
+    wrap(booth.text('hint'), 220, true).forEach((line, i) => text(line, 200, 140 + i * 13, 'G', { big: true, align: 'center' }));
+  } else if (initials.length && blink(40, 25)) text(S('press_enter'), 200, 138, 'G', { align: 'center' });
+  box(100, 154 + down, 200, 1, 'd');
+  text(BOOTH ? booth.text('board') : S('high_scores'), 200, 164 + down, 'p', { big: true, align: 'center' });
   for (let i = 0; i < 5; i++) {
     const h = game.highScores[i],
-      y = 182 + i * 16,
+      y = 182 + down + i * (BOOTH ? 14 : 16),
       c = 'YwoSs'[i];
     text(`${i + 1}`, 116, y, c, { big: true });
     text(h ? h.name : '---', 160, y, c, { big: true });
@@ -4261,6 +4485,7 @@ function gameLoop(timestamp) {
 // [16] INIT
 // ============================================================
 loadHighScores();
+if (BOOTH) boothGame.attract();
 requestAnimationFrame(gameLoop);
 
   </script>
