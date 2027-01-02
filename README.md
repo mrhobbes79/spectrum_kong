@@ -1,10 +1,10 @@
 # 🗼 Spectrum Kong — Fight the Interference King
 
-**Spectrum Kong** es un juego retro arcade inspirado en Donkey Kong, creado para la comunidad WISP (Wireless Internet Service Providers).
+**Spectrum Kong** es un retro arcade climber creado para la comunidad WISP (Wireless Internet Service Providers).
 
-Juegas como un técnico WISP escalando torres de telecom, esquivando barriles de competidores, tormentas de clima y multas regulatorias, mientras recolectas tokens de espectro e instalas antenas para derrotar al **Interference King**.
+Juegas como un técnico WISP escalando torres de telecom, esquivando carretes de fibra de la competencia, tormentas de clima y multas regulatorias, mientras recolectas tokens de espectro e instalas antenas para derrotar al **Interference King**.
 
-- 🎮 **4 niveles + boss fight** con mecánicas únicas
+- 🎮 **3 niveles + boss fight** con mecánicas únicas
 - 🌐 **3 idiomas**: English, Español, Português
 - 🔊 **Soundtrack 8-bit** sintetizado con Web Audio API (sin archivos externos)
 - 🏆 **High score** persistente con `localStorage`
@@ -23,17 +23,20 @@ Juegas como un técnico WISP escalando torres de telecom, esquivando barriles de
 - **Flechas / WASD** — Moverse y escalar
 - **SPACE** — Saltar
 - **E** — Instalar antenas y backhaul
-- **X** — Disparar ondas de radio (boss fight)
+- **X** — Disparar ondas de radio (boss fight, con espectro licenciado)
+- **ESC / P** — Pausa
+- **C** — Pantalla CRT sí/no (en el título; también en la pausa)
+- **`?lang=en|es|pt`** en la dirección — Idioma inicial, si el jugador aún no eligió uno
 
 ---
 
 ## 🧱 Niveles
 
 1. 🏗️ **Rural Water Tower**  
-   Esquiva barriles de competidores mientras subes la torre.
+   Esquiva los carretes de fibra de la competencia mientras subes la torre.
 
 2. 🌾 **Grain Elevator**  
-   El clima entra en juego: barriles que “suben” por las estructuras.
+   El clima entra en juego: carretes que “suben” por las estructuras.
 
 3. 🏙️ **Rooftop POP**  
    Mezcla de todos los tipos de hazards, más “fantasmas de espectro”.
@@ -49,7 +52,7 @@ Cada nivel introduce mecánicas nuevas sin perder el feeling clásico de arcade.
 
 Spectrum Kong está lleno de guiños al mundo WISP:
 
-- Competidores que lanzan “barriles” de interferencia.
+- Competidores que lanzan carretes de fibra.
 - Tokens de espectro que representan licencias y bandas limpias.
 - Instalación de antenas y backhaul en puntos clave.
 - Boss final con ataques de interferencia aleatoria.
@@ -60,7 +63,9 @@ Todo con estética 8-bit, colores fuertes y audio chiptune.
 
 ## 🌎 Pensado para ferias y páginas de ISP
 
-Spectrum Kong es ideal para:
+Para alojarlo, ponerle tu marca o mostrarlo como ISP u organizador de eventos, pide permiso primero a través de https://github.com/mrhobbes79 (ver [LICENSE.md](LICENSE.md)).
+
+Con ese permiso, Spectrum Kong es ideal para:
 
 - **Stands de ferias WISP** (WISPA, WISPMX, ABRINT, eventos regionales).
 - **Landing pages de ISP** que quieren algo divertido y temático.
@@ -87,7 +92,7 @@ La versión actual es totalmente jugable. El objetivo de la v2.0 es convertir Sp
 
 ### Balance y claridad en la jugabilidad
 
-- [ ] Ajuste de dificultad por nivel (velocidad de barriles, frecuencia de hazards).
+- [ ] Ajuste de dificultad por nivel (velocidad de carretes, frecuencia de hazards).
 - [ ] Feedback al morir más claro (animaciones, mensajes).
 - [ ] Boss final con patrones más telegrafiados y barra de vida visible.
 
@@ -106,6 +111,8 @@ La versión actual es totalmente jugable. El objetivo de la v2.0 es convertir Sp
 
 ### Branding para ISPs y asociaciones
 
+Planeado, aún no existe. Usar tu marca requiere permiso por escrito.
+
 - [ ] Configuración `ISP_CONFIG`:
   - Nombre y colores del ISP.
   - Logo opcional.
@@ -120,6 +127,7 @@ La versión actual es totalmente jugable. El objetivo de la v2.0 es convertir Sp
 - Web Audio API (sonido 8-bit generado al vuelo)
 - Sin imágenes externas (pixel art dibujado vía Canvas)
 - Sin dependencias, sin build, un solo archivo HTML
+- Prueba rápida de la lógica: `node selfcheck.js`
 
 ---
 
@@ -131,13 +139,19 @@ Spectrum Kong fue creado con cariño para:
 - [WISPMX](https://wisp.mx)  
 - [ABRINT](https://abrint.com.br)  
 
-Si eres un WISP o una asociación y quieres usar Spectrum Kong en tu sitio o en eventos, o quieres una versión con tu branding, abre un issue o contacta a los maintainers.
+Si eres un WISP o una asociación y quieres alojar Spectrum Kong en tu sitio, mostrarlo en eventos o tener una versión con tu marca, pide permiso a través de https://github.com/mrhobbes79.
 
 ---
 
 ## 📄 Licencia
 
-MIT — puedes jugarlo, compartirlo, hostearlo en tu web, y personalizarlo (con créditos) para tus eventos.
+[PolyForm Strict 1.0.0](LICENSE.md). Copyright 2026 Mesquite Tech S.A. de C.V. (Rigel Open Labs).
+
+- Gratis para jugar con fines no comerciales.
+- Sin permiso por escrito no se puede redistribuir el juego, crear versiones modificadas ni darle uso comercial.
+- Si eres un ISP u organizas eventos y quieres alojar el juego, ponerle tu marca o mostrarlo, pide permiso a través de https://github.com/mrhobbes79.
+
+Aplica a partir de esta versión: las copias publicadas antes bajo MIT conservan sus términos. Esto es un resumen; el texto que vale es el de [LICENSE.md](LICENSE.md).
 
 ---
 
