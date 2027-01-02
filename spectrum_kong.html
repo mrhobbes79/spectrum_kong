@@ -286,7 +286,7 @@ function S(key) { return STRINGS[lang][key] || STRINGS.EN[key] || key; }
 // ============================================================
 // [3] AUDIO ENGINE
 // ============================================================
-let audioCtx = null;
+let audioCtx = null, speaker;
 let musicGain = null;
 let musicOsc = null;
 let musicPlaying = false;
@@ -294,9 +294,10 @@ let musicPlaying = false;
 function initAudio() {
   if (audioCtx) return;
   audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  speaker = audioOut(audioCtx);
   musicGain = audioCtx.createGain();
   musicGain.gain.value = 0.08;
-  musicGain.connect(audioCtx.destination);
+  musicGain.connect(speaker);
 }
 
 function playTone(freq, duration, type, vol, freqEnd) {
@@ -309,7 +310,7 @@ function playTone(freq, duration, type, vol, freqEnd) {
   gain.gain.setValueAtTime(vol || 0.1, audioCtx.currentTime);
   gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + duration);
   osc.connect(gain);
-  gain.connect(audioCtx.destination);
+  gain.connect(speaker);
   osc.start();
   osc.stop(audioCtx.currentTime + duration);
 }
@@ -330,7 +331,7 @@ function playNoise(duration, vol) {
   filter.frequency.value = 800;
   src.connect(filter);
   filter.connect(gain);
-  gain.connect(audioCtx.destination);
+  gain.connect(speaker);
   src.start();
 }
 
@@ -428,7 +429,7 @@ function startMusic() {
         g.gain.setValueAtTime(vol, nextNoteTime + noteDur * 0.7);
         g.gain.linearRampToValueAtTime(0, nextNoteTime + noteDur * 0.98);
         osc.connect(g);
-        g.connect(audioCtx.destination);
+        g.connect(speaker);
         osc.start(nextNoteTime);
         osc.stop(nextNoteTime + noteDur);
         // Boss level: add sub-bass layer
@@ -441,7 +442,7 @@ function startMusic() {
           sg.gain.linearRampToValueAtTime(vol * 0.6, nextNoteTime + 0.01);
           sg.gain.linearRampToValueAtTime(0, nextNoteTime + noteDur * 0.9);
           sub.connect(sg);
-          sg.connect(audioCtx.destination);
+          sg.connect(speaker);
           sub.start(nextNoteTime);
           sub.stop(nextNoteTime + noteDur);
         }
@@ -560,6 +561,7 @@ function isShoot() { return keys['KeyX'] || keys['KeyF']; }
 let clearFor = 0;
 const boothGame = {
   key: 'boothSpectrumKong',
+  gain: 4.5, trim: 0.85,
   pad: { 1: 'KeyE', 2: 'KeyE', 3: 'KeyX', 5: 'KeyX', 9: 'KeyP' }, // the rest: arrows and SPACE
   lang: () => lang,
   setLang,
@@ -594,17 +596,26 @@ const booth = !BOOTH ? null : (() => {
     back: ['Back to the game', 'Volver al juego', 'Voltar ao jogo'],
     clear: ["Clear today's board", 'Borrar la tabla de hoy', 'Apagar o ranking de hoje'],
     sure: ['ENTER again to clear', 'ENTER otra vez para borrar', 'ENTER de novo para apagar'],
-    close: ['Close: Cmd+Q or Alt+F4', 'Cerrar: Cmd+Q o Alt+F4', 'Fechar: Cmd+Q ou Alt+F4'],
+    close: ['Hold Cmd+Q (Mac) or Alt+F4 (Windows)', 'Mantén Cmd+Q (Mac) o Alt+F4 (Windows)', 'Segure Cmd+Q (Mac) ou Alt+F4 (Windows)'],
+    stop: ['Then S in the other window, within 5 s', 'Luego S en la otra ventana, antes de 5 s', 'Depois S na outra janela, em até 5 s'],
     unsaved: ['The board is not being saved.', 'La tabla no se está guardando.', 'O ranking não está sendo salvo.'],
   };
   const held = new Set(), pad = new Map(), home = boothGame.lang();
-  let idle = 0, hold = 0, data = { rev: 0, days: {} }; // days: { '2027-03-10': [{ name, score }, ...] }
+  let idle = 0, hold = 0, fromPad = false, data = { rev: 0, days: {} }; // days: { '2027-03-10': [{ name, score }, ...] }
   const me = {
     phase: 'attract', // attract, help, play, over, initials
     age: 0, // steps in this phase
     clock: 0, timeUp: false, letters: [], slot: 0, saved: true,
+    signed: -1, // row just signed, lit for 8 s
+    padUsed: false, // by this visitor: the hints name its button too
     staff: null, // open panel: { row, day, sure }
     text: key => TEXT[key][['EN', 'ES', 'PT'].indexOf(boothGame.lang())],
+    hint: () => me.text('hint').replace('ENTER', me.padUsed ? 'ENTER / A' : 'ENTER'),
+    lit: () => me.age < 480 ? me.signed : -1,
+    withPlayer() { // today's board with the row being signed in its place
+      const list = [...me.board()]; list.splice(me.rank() - 1, 0, { name: me.letters.join(''), score: boothGame.score() });
+      return list.slice(0, 5);
+    },
     time: () => { const s = Math.ceil(me.clock / 60); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; },
     today: () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'); },
     dates: () => [me.today(), ...Object.keys(data.days).filter(d => d !== me.today()).sort().reverse()], // today first
@@ -616,6 +627,7 @@ const booth = !BOOTH ? null : (() => {
     key(e) { // true: the game must not see this key
       if (!e.metaKey && !(e.altKey && e.code === 'F4')) e.preventDefault(); // the ways to close stay
       if (!e.repeat) idle = 0;
+      if (fromPad) me.padUsed = true;
       held.add(e.code);
       if (/^(Control|Shift|Alt|Meta|OS|Audio|Media|F\d)|Lock$/.test(e.code)) return true;
       if (me.phase === 'play' && !me.staff) return false;
@@ -627,7 +639,7 @@ const booth = !BOOTH ? null : (() => {
         else if (left) s.day = Math.min(s.day + 1, me.dates().length - 1); // older
         else if (right) s.day = Math.max(s.day - 1, 0);
         else if (e.code === 'Escape' || enter && s.row === 0) me.staff = null;
-        else if (enter && !sure) s.sure = true;
+        else if (enter && !sure) { s.sure = true; s.day = 0; } // what will be cleared is on screen
         else if (enter) { delete data.days[me.today()]; s.day = 0; store(); }
       } else if (me.phase === 'attract') {
         if (left || right) boothGame.turnLang(left ? -1 : 1);
@@ -637,11 +649,11 @@ const booth = !BOOTH ? null : (() => {
       } else if (me.phase === 'over') {
         if (me.age < GUARD) return true; // still hitting the keys of the game
         if (me.rank()) { me.letters = ['A', 'A', 'A']; me.slot = 0; go('initials'); } else attract();
-      } else {
+      } else if (me.age >= GUARD) {
         if (up || down) me.letters[me.slot] = ABC[(ABC.indexOf(me.letters[me.slot]) + (up ? 1 : ABC.length - 1)) % ABC.length];
         else if (left || e.code === 'Backspace') me.slot = Math.max(0, me.slot - 1);
         else if (right || e.code === 'Space' && me.slot < 2) me.slot = Math.min(2, me.slot + 1);
-        else if (enter || e.code === 'Space') { sign(); attract(); }
+        else if (enter || e.code === 'Space') attract(sign());
         else if (/^[a-z0-9]$/i.test(e.key)) { me.letters[me.slot] = e.key.toUpperCase(); me.slot = Math.min(2, me.slot + 1); }
       }
       return true;
@@ -655,7 +667,7 @@ const booth = !BOOTH ? null : (() => {
       idle = held.size && me.phase === 'play' && !me.staff ? 0 : idle + 1; // outside a turn, something lying on the keyboard is not a visitor
       hold = held.has('KeyB') && [/^Control/, /^Shift/].every(k => [...held].some(c => k.test(c))) ? hold + 1 : 0;
       if (hold === HOLD) me.staff = { row: 0, day: 0, sure: false };
-      if (idle >= IDLE) { if (me.phase === 'over' || me.phase === 'initials') sign(); attract(); } // a finished turn nobody signs stays as AAA
+      if (idle >= IDLE) attract(me.phase === 'over' || me.phase === 'initials' ? sign() : -1); // a finished turn nobody signs stays as AAA
       if (me.staff || me.phase !== 'play') return false;
       if (--me.clock <= 0) { me.timeUp = true; boothGame.end(); }
       if (boothGame.over()) go('over');
@@ -663,12 +675,13 @@ const booth = !BOOTH ? null : (() => {
     },
   };
   function go(phase) { me.phase = phase; me.age = 0; }
-  function attract() { me.staff = null; me.clock = idle = 0; boothGame.attract(); boothGame.setLang(home); go('attract'); }
+  function attract(signed = -1) { me.signed = signed; me.padUsed = false; me.staff = null; me.clock = idle = 0; boothGame.attract(); boothGame.setLang(home); go('attract'); }
   function sign() {
     const place = me.rank(), name = me.phase === 'initials' ? me.letters.join('') : 'AAA';
-    if (!place) return;
+    if (!place) return -1;
     const list = [...me.board()]; list.splice(place - 1, 0, { name, score: boothGame.score() });
     data.days[me.today()] = list.slice(0, 5); store();
+    return place - 1;
   }
   // Chrome writes localStorage to disk seconds later, so a crash right after a turn could lose it. A copy goes to
   // IndexedDB, flushed at once; the newer of the two wins at start
@@ -696,7 +709,7 @@ const booth = !BOOTH ? null : (() => {
       const [x = 0, y = 0] = p.axes;
       if (x < -0.5) now.add('ArrowLeft'); if (x > 0.5) now.add('ArrowRight'); if (y < -0.5) now.add('ArrowUp'); if (y > 0.5) now.add('ArrowDown');
     }
-    const send = (type, code, repeat) => document.dispatchEvent(new KeyboardEvent(type, { code, key: code, repeat }));
+    const send = (type, code, repeat) => { fromPad = true; document.dispatchEvent(new KeyboardEvent(type, { code, key: code, repeat })); fromPad = false; };
     for (const code of pad.keys()) if (!now.has(code)) { pad.delete(code); send('keyup', code); }
     for (const code of now) { const n = pad.get(code) || 0; pad.set(code, n + 1); if (!n || n > 24 && n % 6 === 0) send('keydown', code, n > 0); }
   }
@@ -707,6 +720,15 @@ const booth = !BOOTH ? null : (() => {
   window.addEventListener('contextmenu', e => e.preventDefault());
   return me;
 })();
+// Everything the game plays goes out here. At a stand, louder and through a limiter: a hall is not a living room
+function audioOut(ctx) {
+  if (!BOOTH) return ctx.destination;
+  const gain = ctx.createGain(), limit = ctx.createDynamicsCompressor(), out = ctx.createGain();
+  gain.gain.value = boothGame.gain; limit.threshold.value = -12; limit.knee.value = 0; limit.ratio.value = 20; limit.attack.value = 0.001; limit.release.value = 0.1;
+  out.gain.value = boothGame.trim; gain.connect(limit); limit.connect(out); out.connect(ctx.destination);
+  return gain;
+}
+const num = (n, width = 0) => BOOTH ? n.toLocaleString('en-US') : String(n).padStart(width, '0'); // one score format at a stand
 
 // ============================================================
 // [5] PIXEL ART — palette, bitmaps, font, sprites
@@ -3490,7 +3512,7 @@ function box(x, y, w, h, c) {
 
 // Text is baked once per string, color and size. ponytail: whole cache dropped at 500 entries, LRU if it ever matters
 const TEXTS = new Map();
-function text(s, x, y, c, { big = false, align = 'left', edge = '' } = {}) {
+function text(s, x, y, c, { big = false, align = 'left', edge = '', size = 1 } = {}) {
   const id = `${c}${big}${edge}|${s}`;
   let cv = TEXTS.get(id);
   if (!cv) {
@@ -3502,9 +3524,9 @@ function text(s, x, y, c, { big = false, align = 'left', edge = '' } = {}) {
     if (TEXTS.size > 500) TEXTS.clear();
     TEXTS.set(id, (cv = bake(b)));
   }
-  const w = cv.width - 4,
+  const w = (cv.width - 4) * size,
     left = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
-  g.drawImage(cv, Math.round(left) - 2, Math.round(y) - 4);
+  g.drawImage(cv, Math.round(left) - 2 * size, Math.round(y) - 4 * size, cv.width * size, cv.height * size);
   return w;
 }
 // Game colors arrive as hex from the logic: use the nearest palette entry
@@ -3988,14 +4010,16 @@ function renderHUD() {
   box(0, 0, LW, 20, 'k');
   box(0, 19, LW, 1, 's');
   text(S('score'), 5, 3, 'C');
-  text(String(player.score).padStart(6, '0'), 5, 11, 'W', { big: true });
+  text(num(player.score, 6), 5, 11, 'W', { big: true });
   text(S('highscore'), 64, 3, 'p');
-  text(String(Math.max(hi, player.score)).padStart(6, '0'), 64, 11, 'w', { big: true });
+  text(num(Math.max(hi, player.score), 6), 64, 11, 'w', { big: true });
   const name = S(lvl.name_key),
-    nameX = 212 - Math.floor(textW(BOOTH ? `${S('level')} ${game.currentLevel}` : name) / 2);
-  text(`${S('level')} ${game.currentLevel}`, nameX, 3, 'Y'); // left, where no level name has an accent to touch it
-  if (!BOOTH) text(name, nameX, 12, 'w');
-  else if (booth.clock > 1200 || blink(40, 28)) text(booth.time(), 212, 11, booth.clock > 1200 ? 'W' : 'Y', { big: true, align: 'center' });
+    nameX = 212 - Math.floor(textW(name) / 2);
+  if (BOOTH) text(booth.time(), 205, 3, booth.clock > 1200 ? 'W' : blink(40, 20) ? 'Y' : 'o', { big: true, align: 'center', size: 2 });
+  else {
+    text(`${S('level')} ${game.currentLevel}`, nameX, 3, 'Y'); // left, where no level name has an accent to touch it
+    text(name, nameX, 12, 'w');
+  }
   if (game.antennaStates.length) {
     text(S('antennas'), 298, 3, 'h');
     game.antennaStates.forEach((a, i) => {
@@ -4160,46 +4184,50 @@ function credits() {
 }
 
 // ---- Booth mode screens ----
-function boardRows(list, y, gap) {
+function boardRows(list, y, gap, lit = -1) {
   if (!list.length) return wrap(booth.text('empty'), 220, true).forEach((line, i) => text(line, 200, y + gap + i * 14, 'W', { big: true, align: 'center' }));
   list.forEach((r, i) => {
-    const c = i ? 'W' : 'Y';
-    text(String(i + 1), 90, y + i * gap, i ? 's' : 'Y', { big: true });
+    const c = i && i !== lit ? 'W' : 'Y';
+    if (i === lit) {
+      box(85, y + i * gap - 4, 230, 14, 'U');
+      box(85, y + i * gap - 4, 230, 1, 'B');
+    }
+    text(String(i + 1), 90, y + i * gap, c === 'W' ? 's' : 'Y', { big: true });
     text(r.name, 120, y + i * gap, c, { big: true });
-    text(r.score.toLocaleString('en-US'), 310, y + i * gap, c, { big: true, align: 'right' });
+    text(num(r.score), 310, y + i * gap, c, { big: true, align: 'right' });
   });
 }
 function renderBoard() {
   panel(60, 6, 280, 134, 'g');
   text(booth.text('board'), 200, 22, 'Y', { big: true, align: 'center' });
   box(90, 36, 220, 1, 'd');
-  boardRows(booth.board(), 48, 17);
+  boardRows(booth.board(), 48, 17, booth.lit());
 }
 function renderBoothStart() {
-  if (blink(60, 42)) text(booth.text('any'), 200, 231, 'Y', { big: true, align: 'center' });
-  text('<', 128, 256, 'W', { big: true });
-  text('>', 265, 256, 'W', { big: true });
-  LANGS.forEach(([code], i) => tab(143 + i * 39, 251, 36, 17, code, lang === code, true));
+  if (blink(60, 42)) text(booth.text('any'), 200, 227, 'Y', { big: true, align: 'center', size: 2 });
+  text('<', 128, 260, 'W', { big: true });
+  text('>', 265, 260, 'W', { big: true });
+  LANGS.forEach(([code], i) => tab(143 + i * 39, 255, 36, 17, code, lang === code, true));
   credits();
 }
 function renderBooth() {
   // The clock stays in sight over the help opened from the pause
-  if (booth.phase === 'play' && game.state === 'INSTRUCTIONS') text(booth.time(), 394, 4, 'W', { big: true, align: 'right', edge: 'k' });
+  if (booth.phase === 'play' && game.state === 'INSTRUCTIONS') text(booth.time(), 394, 0, 'W', { big: true, align: 'right', size: 2 });
   const s = booth.staff;
   if (!s) return;
-  dim(0.75);
-  panel(60, 20, 280, 260, 'g');
-  text(booth.text('staff'), 200, 36, 'Y', { big: true, align: 'center' });
+  panel(0, 0, LW, LH, 'g'); // covers the game, or whatever is under it
+  text(booth.text('staff'), 200, 20, 'Y', { big: true, align: 'center' });
   const dates = booth.dates(),
     date = dates[s.day];
-  text(date, 200, 58, 'C', { big: true, align: 'center' });
-  if (s.day < dates.length - 1) text('<', 140, 58, 'W', { big: true });
-  if (s.day > 0) text('>', 252, 58, 'W', { big: true });
-  boardRows(booth.board(date), 78, 15);
-  box(74, 154, 252, 1, 'd');
-  [booth.text('back'), booth.text(s.sure ? 'sure' : 'clear')].forEach((label, i) => tab(74, 162 + i * 22, 252, 19, label, s.row === i, true));
-  text(booth.text('close'), 200, 215, 'W', { big: true, align: 'center' });
-  if (!booth.saved) text(booth.text('unsaved'), 200, 240, 'p', { big: true, align: 'center' });
+  text(date, 200, 42, 'C', { big: true, align: 'center' });
+  if (s.day < dates.length - 1) text('<', 140, 42, 'W', { big: true });
+  if (s.day > 0) text('>', 252, 42, 'W', { big: true });
+  boardRows(booth.board(date), 64, 16);
+  box(74, 146, 252, 1, 'd');
+  [booth.text('back'), booth.text(s.sure ? 'sure' : 'clear')].forEach((label, i) => tab(74, 156 + i * 24, 252, 20, label, s.row === i, true));
+  text(booth.text('close'), 200, 216, 'W', { big: true, align: 'center' });
+  text(booth.text('stop'), 200, 232, 'W', { big: true, align: 'center' });
+  if (!booth.saved) text(booth.text('unsaved'), 200, 262, 'p', { big: true, align: 'center' });
 }
 // Three things are enough to start
 function renderShortHelp() {
@@ -4300,11 +4328,11 @@ function renderLevelClear() {
     text(value, 290, y, c, { big: true, align: 'right' });
   };
   if (game.timeBonus > 0) {
-    row(S('score'), String(player.score - game.timeBonus), 126, 'w');
-    row(S('bonus'), '+' + bonus, 140, 'C');
+    row(S('score'), num(player.score - game.timeBonus), 126, 'w');
+    row(S('bonus'), '+' + num(bonus), 140, 'C');
     box(116, 151, 174, 1, 's');
   }
-  row('TOTAL', String(player.score - game.timeBonus + bonus), 157, 'Y'); // the bonus is already in player.score
+  row('TOTAL', num(player.score - game.timeBonus + bonus), 157, 'Y'); // the bonus is already in player.score
   if (last && t > 60) text(S('latency_msg') + ' \u2713', 200, 176, 'C', { big: true, align: 'center' });
   if (last && t > 90) text(S('network_up'), 200, 191, 'G', { big: true, align: 'center' });
   if (t > 60 && blink(40, 25)) text(S('press_space'), 200, last ? 210 : 183, 'W', { big: true, align: 'center' });
@@ -4380,7 +4408,7 @@ function renderGameOver() {
         box(158 + Math.cos(a) * 12, 228 + Math.sin(a) * 3, 2, 2, 'Y');
       }
   }
-  text(`${S('score')} ${player.score}`, 200, 126, 'W', { big: true, align: 'center', edge: 'k' });
+  text(`${S('score')} ${num(player.score)}`, 200, 126, 'W', { big: true, align: 'center', edge: 'k' });
   if (BOOTH) {
     if (booth.timeUp) text(booth.text('timeUp'), 200, 146, 'C', { big: true, align: 'center', edge: 'k' });
   } else if (t > 100) {
@@ -4408,7 +4436,7 @@ function renderHighScoreEntry() {
     slot = BOOTH ? booth.slot : initials.length,
     down = BOOTH ? 12 : 0; // the hint needs two lines
   text(BOOTH ? booth.text('rank').replace('%N%', booth.rank()) : S('new_highscore'), 200, 40, 'Y', { big: true, align: 'center' });
-  text(`${S('score')} ${player.score}`, 200, 56, 'W', { big: true, align: 'center' });
+  text(`${S('score')} ${num(player.score)}`, 200, 56, 'W', { big: true, align: 'center' });
   text(S('enter_initials'), 200, BOOTH ? 71 : 76, 'C', { align: 'center' });
   for (let i = 0; i < 3; i++) {
     const x = 143 + i * 40,
@@ -4436,13 +4464,14 @@ function renderHighScoreEntry() {
       box(x - i, 83 + i, i * 2 + 1, 1, 'C');
       box(x - i, 132 - i, i * 2 + 1, 1, 'C');
     }
-    wrap(booth.text('hint'), 220, true).forEach((line, i) => text(line, 200, 140 + i * 13, 'G', { big: true, align: 'center' }));
+    wrap(booth.hint(), 220, true).forEach((line, i) => text(line, 200, 140 + i * 13, 'G', { big: true, align: 'center' }));
   } else if (initials.length && blink(40, 25)) text(S('press_enter'), 200, 138, 'G', { align: 'center' });
   box(100, 154 + down, 200, 1, 'd');
   text(BOOTH ? booth.text('board') : S('high_scores'), 200, 164 + down, 'p', { big: true, align: 'center' });
+  if (BOOTH) return boardRows(booth.withPlayer(), 194, 14, booth.rank() - 1); // the letters change in the board too
   for (let i = 0; i < 5; i++) {
     const h = game.highScores[i],
-      y = 182 + down + i * (BOOTH ? 14 : 16),
+      y = 182 + i * 16,
       c = 'YwoSs'[i];
     text(`${i + 1}`, 116, y, c, { big: true });
     text(h ? h.name : '---', 160, y, c, { big: true });

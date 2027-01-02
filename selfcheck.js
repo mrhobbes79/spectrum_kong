@@ -12,7 +12,7 @@ function boot(blockStorage, saved = {}, search = '') {
   const box = {
     console, URLSearchParams, location: { search }, setTimeout: () => 0, clearTimeout() {}, requestAnimationFrame() {}, navigator: { getGamepads: () => box.pads }, pads: [], ImageData: function () {},
     Date: class extends Date { constructor(...a) { super(...(a.length ? a : [box.today ?? Date.now()])); } }, KeyboardEvent: function (type, o) { return { type, preventDefault() {}, ...o }; },
-    window: { AudioContext: function () { return { currentTime: 0, sampleRate: 1, createOscillator: any, createGain: any, createBuffer: () => ({ getChannelData: () => [] }), createBufferSource: any, createBiquadFilter: any }; }, addEventListener: on, innerWidth: 800, innerHeight: 600, matchMedia: () => ({ matches: true }) },
+    window: { AudioContext: function () { return { currentTime: 0, sampleRate: 1, createOscillator: any, createGain: any, createBuffer: () => ({ getChannelData: () => [] }), createBufferSource: any, createBiquadFilter: any, createDynamicsCompressor: any }; }, addEventListener: on, innerWidth: 800, innerHeight: 600, matchMedia: () => ({ matches: true }) },
     document: { getElementById: any, createElement: any, addEventListener: on, dispatchEvent: e => listeners[e.type](e), documentElement: { style: {} } },
     localStorage: { getItem: k => { storage(); return saved[k] ?? null; }, setItem: (k, v) => { storage(); saved[k] = v; } },
   };
@@ -255,15 +255,16 @@ const stand = {
     s.tap = (code, key = code, more = {}) => { s.fire('keydown', { code, key, ...more }); s.step(2); s.fire('keyup', { code, key }); };
     s.begin = () => { s.tap('KeyJ', 'j'); s.step(60); s.tap('KeyJ', 'j'); assert.strictEqual(s.b.phase, 'play'); return s; };
     s.finish = score => { s.begin(); s.setScore(score); s.end(); s.step(61); assert.strictEqual(s.b.phase, 'over'); return s; };
+    s.sign = () => { s.tap('KeyJ', 'j'); s.step(60); };
     s.names = date => s.b.board(date).map(r => r.name + r.score).join(' ');
     return s;
   };
   // The player's own saves: not read, not written. Without the switch there is no booth at all
   {
-    const own = stand.own, store = { ...own }, s = open({ store }); s.finish(500); s.tap('KeyJ', 'j'); s.tap('KeyZ', 'z'); s.tap('Enter'); s.step(1900);
+    const own = stand.own, store = { ...own }, s = open({ store }); s.finish(500); s.sign(); s.tap('KeyZ', 'z'); s.tap('Enter'); s.step(1900);
     assert.deepStrictEqual({ ...store, [KEY]: undefined }, { ...own, [KEY]: undefined }); assert.deepStrictEqual([...new Set(s.used)], [KEY]); assert.strictEqual(s.names(), 'ZAA500');
     for (const search of ['', '?lang=es', '?booth=0', '?booth=']) { const off = stand.boot({ search, store: { ...own } }); off.step(5); assert.strictEqual(off.booth, null, search); assert(!off.used.includes(KEY), search); }
-    const broken = open({ blocked: true }); broken.finish(500); broken.tap('KeyJ', 'j'); broken.tap('Enter'); assert.deepStrictEqual([broken.b.saved, broken.names(), broken.b.phase], [false, 'AAA500', 'attract']);
+    const broken = open({ blocked: true }); broken.finish(500); broken.sign(); broken.tap('Enter'); assert.deepStrictEqual([broken.b.saved, broken.names(), broken.b.phase], [false, 'AAA500', 'attract']);
     for (const junk of ['{oops', '7', 'null', '{"rev":1}', '{"rev":1,"days":{"2027-03-10":[{"name":"<b>","score":9},{"name":"OKK","score":"x"},null],"__proto__":[]}}']) assert.strictEqual(open({ store: { [KEY]: junk } }).names(), '', junk);
     console.log('ok   booth: own saves untouched, off without the switch');
   }
@@ -277,7 +278,7 @@ const stand = {
   console.log(`ok   booth: 150 s in ${stand.turnStates.join(', ')}`);
   // 30 s without keys: attract, in the language of the launcher, from every screen. A finished turn stays as AAA; one left halfway does not count
   {
-    const screens = { attract: s => s, help: s => { s.tap('KeyJ', 'j'); return s; }, over: s => s.finish(700), initials: s => { s.finish(700); s.tap('KeyJ', 'j'); return s; }, staff: s => { s.begin(); s.combo(); assert(s.b.staff); return s; } };
+    const screens = { attract: s => s, help: s => { s.tap('KeyJ', 'j'); return s; }, over: s => s.finish(700), initials: s => { s.finish(700); s.sign(); return s; }, staff: s => { s.begin(); s.combo(); assert(s.b.staff); return s; } };
     for (const state of stand.turnStates) screens[state] = s => { s.begin(); s.setScore(700); s.goto(state); return s; };
     for (const name in screens) {
       const s = open(); s.tap('ArrowRight'); assert.strictEqual(s.lang(), 'PT'); screens[name](s); s.tap('F13'); // the last key
@@ -291,16 +292,16 @@ const stand = {
   // Top five, ties below, arrows only, and a new day starts empty with the old one still readable
   {
     const store = {}, s = open({ store });
-    for (const n of [500, 400, 300, 200, 100]) { s.finish(n); s.tap('KeyJ', 'j'); assert.strictEqual(s.b.phase, 'initials'); s.tap('ArrowUp'); s.tap('ArrowRight'); s.tap('ArrowDown'); s.tap('Space'); s.tap('ArrowDown'); s.tap('Space'); assert.strictEqual(s.b.phase, 'attract'); }
+    for (const n of [500, 400, 300, 200, 100]) { s.finish(n); s.tap('KeyJ', 'j'); for (let i = 0; i < 5; i++) s.tap('Space'); assert.deepStrictEqual([s.b.phase, s.b.slot], ['initials', 0], 'still hitting SPACE'); s.step(60); s.tap('ArrowUp'); s.tap('ArrowRight'); s.tap('ArrowDown'); s.tap('Space'); s.tap('ArrowDown'); s.tap('Space'); assert.strictEqual(s.b.phase, 'attract'); }
     assert.strictEqual(s.names(), 'B99500 B99400 B99300 B99200 B99100');
     for (const n of [50, 100]) { s.finish(n); s.tap('KeyJ', 'j'); assert.strictEqual(s.b.phase, 'attract', 'sixth'); }
-    s.finish(400); assert.strictEqual(s.b.rank(), 3); s.tap('KeyJ', 'j'); for (const c of 'r2d') s.tap('Key', c); s.tap('Enter'); assert.strictEqual(s.names(), 'B99500 B99400 R2D400 B99300 B99200');
+    s.finish(400); assert.strictEqual(s.b.rank(), 3); s.sign(); for (const c of 'r2d') s.tap('Key', c); assert.strictEqual(s.b.withPlayer().map(r => r.name).join(), 'B99,B99,R2D,B99,B99'); s.tap('Enter'); assert.strictEqual(s.b.lit(), 2); s.step(480); assert.strictEqual(s.b.lit(), -1); assert.strictEqual(s.names(), 'B99500 B99400 R2D400 B99300 B99200');
     assert.strictEqual(open({ store }).names(), s.names(), 'after a restart');
-    s.now(T0 + DAY); s.step(1); assert.strictEqual(s.names(), ''); s.finish(10); s.tap('KeyJ', 'j'); s.tap('Enter');
+    s.now(T0 + DAY); s.step(1); assert.strictEqual(s.names(), ''); s.finish(10); s.sign(); s.tap('Enter');
     assert.deepStrictEqual([s.names(), s.b.dates().join(), s.names('2027-03-10').length], ['AAA10', '2027-03-11,2027-03-10', 34]);
     // Staff panel: 2 s, two ENTERs, only today
     s.combo(100); assert(!s.b.staff); s.combo(); assert(s.b.staff); s.tap('ArrowLeft'); assert.strictEqual(s.b.staff.day, 1);
-    s.tap('ArrowDown'); s.tap('Enter'); s.tap('ArrowDown'); s.tap('ArrowDown'); s.tap('Enter'); assert.strictEqual(s.names(), 'AAA10', 'one ENTER, twice interrupted'); s.tap('Enter'); assert.deepStrictEqual([s.names(), s.names('2027-03-10').length], ['', 34]);
+    s.tap('ArrowDown'); s.tap('Enter'); s.tap('ArrowDown'); s.tap('ArrowDown'); s.tap('Enter'); assert.strictEqual(s.names(), 'AAA10', 'one ENTER, twice interrupted'); s.tap('ArrowLeft'); s.tap('Enter'); assert.deepStrictEqual([s.b.staff.sure, s.b.staff.day], [true, 0], 'what will be cleared is on screen'); s.tap('Enter'); assert.deepStrictEqual([s.names(), s.names('2027-03-10').length], ['', 34]);
     s.tap('Escape'); assert.deepStrictEqual([s.b.staff, s.b.phase], [null, 'attract']);
     s.begin(); const c = s.b.clock; s.combo(); const frozen = s.b.clock; s.step(300); assert.strictEqual(s.b.clock, frozen); s.tap('Enter'); s.step(5); assert(s.b.clock < frozen && s.b.phase === 'play' && frozen < c);
     console.log('ok   booth: board, initials, new day, staff panel');
@@ -311,7 +312,7 @@ const stand = {
     const s = open(), press = (i, axes = [0, 0]) => { s.pads([{ buttons: Array.from({ length: 17 }, (_, k) => ({ pressed: k === i })), axes }]); s.step(3); s.pads([]); s.step(3); };
     press(8); assert.strictEqual(s.b.phase, 'help'); s.step(60); press(0); assert.strictEqual(s.b.phase, 'play');
     press(9); assert(s.paused()); press(9); assert(!s.paused());
-    s.setScore(900); s.end(); s.step(61); press(0); press(-1, [0, -1]); press(0); press(13); press(0); press(0); assert.strictEqual(s.names(), 'B9A900');
+    s.setScore(900); s.end(); s.step(61); press(0); assert.match(s.b.hint(), /ENTER \/ A/); s.step(60); press(-1, [0, -1]); press(0); press(13); press(0); press(0); assert.strictEqual(s.names(), 'B9A900'); assert(!s.b.padUsed);
     console.log('ok   booth: codes off, gamepad');
   }
 }
@@ -323,20 +324,20 @@ const stand = {
     const rows = ['WWW', 'M8W', 'R2D', 'ANA', 'AAA'].map((name, i) => ({ name, score: 999999 - i })), data = JSON.stringify({ rev: 1, days: full ? { '2027-03-08': rows, '2027-03-09': rows, '2027-03-10': rows } : {} });
     const s = stand.boot({ store: { boothSpectrumKong: data }, search: '?booth=1&lang=' + lang, now: new Date(2027, 2, 10).getTime() }), { page, booth } = s; let boxes = [], panels = [];
     const { panel, tab, dim } = page;
-    page.panel = (x, y, w, h, c) => { panels.push([x + 5, y + 5, x + w - 5, y + h - 5]); panel(x, y, w, h, c); };
-    page.tab = (x, y, w, h, ...o) => { panels.push([x + 2, y + 1, x + w - 2, y + h - 1]); tab(x, y, w, h, ...o); };
     page.dim = a => { boxes = []; panels = []; dim(a); }; // what is under the veil does not count
-    page.text = (t, x, y, c, { big = false, align = 'left' } = {}) => {
-      const w = page.layout(t, big).w, l = Math.round(align === 'center' ? x - w / 2 : align === 'right' ? x - w : x), me = [l, y, l + w, y + 7], where = `${lang} ${booth.staff ? 'staff' : booth.phase}: "${t}"`; drawn++;
+    page.panel = (x, y, w, h, c) => { if (w === 400) boxes = panels = []; panels = [...panels, [x + 5, y + 5, x + w - 5, y + h - 5]]; panel(x, y, w, h, c); }; // a full panel covers the rest
+    page.tab = (x, y, w, h, ...o) => { panels.push([x + 2, y + 1, x + w - 2, y + h - 1]); tab(x, y, w, h, ...o); };
+    page.text = (t, x, y, c, { big = false, align = 'left', size = 1 } = {}) => {
+      const w = page.layout(t, big).w * size, h = 7 * size, l = Math.round(align === 'center' ? x - w / 2 : align === 'right' ? x - w : x), me = [l, y, l + w, y + h], where = `${lang} ${booth.staff ? 'staff' : booth.phase}: "${t}"`; drawn++;
       const [x0, y0, x1, y1] = panels.findLast(b => l >= b[0] && l < b[2] && y >= b[1] && y < b[3]) || [0, 0, 400, 300];
-      if (l < x0 || l + w > x1 || y < y0 || y + 7 > y1) bad.add(where + ' leaves its box');
-      for (const b of boxes) if (l < b[2] && l + w > b[0] && y < b[3] && y + 7 > b[1]) bad.add(where + ' on ' + b[4]);
+      if (l < x0 || l + w > x1 || y < y0 || y + h > y1) bad.add(where + ' leaves its box');
+      for (const b of boxes) if (l < b[2] && l + w > b[0] && y < b[3] && y + h > b[1]) bad.add(where + ' on ' + b[4]);
       for (const ch of t.toUpperCase().normalize('NFD')) if (ch !== ' ' && !page.G.MARKS[ch] && !(big ? page.G.BIG : page.G.SMALL)[ch]) bad.add(where + ' has no sign for ' + ch);
       boxes.push([...me, t]); return w;
     };
     const look = () => { boxes = []; panels = []; s.render(); };
     look(); s.step(500); look(); s.fire('keydown', { code: 'KeyJ', key: 'j' }); s.fire('keyup', { code: 'KeyJ' }); look(); s.step(61); s.fire('keydown', { code: 'KeyJ', key: 'j' }); s.fire('keyup', { code: 'KeyJ' }); look();
-    s.goto('PAUSED'); look(); s.goto('INSTRUCTIONS'); look(); s.setScore(1e6); page.G.boothGame.end(); booth.timeUp = true; s.step(1); page.G.game.gameOverTimer = 200; look(); s.step(61); s.fire('keydown', { code: 'KeyJ', key: 'j' }); look();
+    s.goto('PAUSED'); look(); s.goto('INSTRUCTIONS'); look(); s.setScore(1e6); page.G.boothGame.end(); booth.timeUp = true; s.step(1); page.G.game.gameOverTimer = 200; look(); s.step(61); s.fire('keydown', { code: 'KeyJ', key: 'j' }); look(); booth.padUsed = true; look();
     s.combo(); booth.staff.day = full ? 1 : 0; booth.saved = false; look(); booth.staff.sure = true; look();
   }
   check('booth texts fit, EN ES PT', drawn > 400 && !bad.size, `${drawn} texts drawn, ${bad.size} problems${[...bad].map(m => '\n       ' + m).join('')}`);
