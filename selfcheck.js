@@ -312,8 +312,14 @@ const stand = {
     const s = open(), press = (i, axes = [0, 0]) => { s.pads([{ buttons: Array.from({ length: 17 }, (_, k) => ({ pressed: k === i })), axes }]); s.step(3); s.pads([]); s.step(3); };
     press(8); assert.strictEqual(s.b.phase, 'help'); s.step(60); press(0); assert.strictEqual(s.b.phase, 'play');
     press(9); assert(s.paused()); press(9); assert(!s.paused());
-    s.setScore(900); s.end(); s.step(61); press(0); assert.match(s.b.hint(), /ENTER \/ A/); s.step(60); press(-1, [0, -1]); press(0); press(13); press(0); press(0); assert.strictEqual(s.names(), 'B9A900'); assert(!s.b.padUsed);
-    console.log('ok   booth: codes off, gamepad');
+    s.setScore(900); s.end(); s.step(61); press(0); s.step(60); assert.match(s.b.hint(), /A: siguiente/); press(-1, [0, -1]); press(0); press(13); press(0); assert.deepStrictEqual([s.b.phase, s.b.slot], ['initials', 2]); assert.match(s.b.hint(), /A: guardar/); s.tap('ArrowUp'); assert.match(s.b.hint(), /ENTER guarda/); press(13); press(0); assert.strictEqual(s.names(), 'B9A900'); assert(!s.b.padUsed);
+    // A stuck modifier blocks for 5 s, then anybody can play; the staff panel still opens and its B starts nothing
+    for (const [code, flag] of [['ControlLeft', 'ctrlKey'], ['AltLeft', 'altKey'], ['MetaLeft', 'metaKey']]) {
+      const s = open(), on = { [flag]: true }; s.fire('keydown', { code, key: code, ...on }); s.step(10); s.tap('KeyJ', 'j', on); assert.strictEqual(s.b.phase, 'attract', code); s.step(300);
+      if (flag === 'ctrlKey') { s.fire('keydown', { code: 'ShiftLeft', key: 'Shift', ...on, shiftKey: true }); s.fire('keydown', { code: 'KeyB', key: 'B', ...on, shiftKey: true }); assert.strictEqual(s.b.phase, 'attract'); s.step(125); assert(s.b.staff); s.fire('keyup', { code: 'KeyB' }); s.fire('keyup', { code: 'ShiftLeft' }); s.tap('Enter', 'Enter', on); assert(!s.b.staff); }
+      s.tap('KeyJ', 'j', on); s.step(60); s.tap('KeyJ', 'j', on); assert.strictEqual(s.b.phase, 'play', code); s.step(1805); assert.strictEqual(s.b.phase, 'attract', code + ' is not a visitor');
+    }
+    console.log('ok   booth: codes off, gamepad, stuck modifiers');
   }
 }
 
@@ -337,7 +343,7 @@ const stand = {
     };
     const look = () => { boxes = []; panels = []; s.render(); };
     look(); s.step(500); look(); s.fire('keydown', { code: 'KeyJ', key: 'j' }); s.fire('keyup', { code: 'KeyJ' }); look(); s.step(61); s.fire('keydown', { code: 'KeyJ', key: 'j' }); s.fire('keyup', { code: 'KeyJ' }); look();
-    s.goto('PAUSED'); look(); s.goto('INSTRUCTIONS'); look(); s.setScore(1e6); page.G.boothGame.end(); booth.timeUp = true; s.step(1); page.G.game.gameOverTimer = 200; look(); s.step(61); s.fire('keydown', { code: 'KeyJ', key: 'j' }); look(); booth.padUsed = true; look();
+    s.goto('PAUSED'); look(); s.goto('INSTRUCTIONS'); look(); s.setScore(1e6); page.G.boothGame.end(); booth.timeUp = true; s.step(1); page.G.game.gameOverTimer = 200; look(); s.step(61); s.fire('keydown', { code: 'KeyJ', key: 'j' }); look(); booth.padUsed = true; look(); booth.slot = 2; look();
     s.combo(); booth.staff.day = full ? 1 : 0; booth.saved = false; look(); booth.staff.sure = true; look();
   }
   check('booth texts fit, EN ES PT', drawn > 400 && !bad.size, `${drawn} texts drawn, ${bad.size} problems${[...bad].map(m => '\n       ' + m).join('')}`);
